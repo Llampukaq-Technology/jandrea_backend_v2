@@ -3,11 +3,12 @@
  * conector de Claude (src/mcp): un borrador se guarda aunque tenga errores, pero
  * NO se puede publicar mientras quede alguno. Los avisos no bloquean.
  *
- * Las reglas salen de la guía de redacción (src/mcp/guide.ts): fotos reales
- * (solo de la tienda), sin precios, enlaces internos que existan, FAQ, etc.
+ * Las reglas salen de la guía de redacción (src/mcp/guide.ts): fotos del banco de
+ * la tienda (las referenciales, con su pie), sin precios, enlaces internos que existan, FAQ, etc.
  */
 import * as md from "./markdown";
 import { isStockPhotoUrl } from "./stock";
+import { AI_CAPTION, isAiReferenceUrl } from "./llampukaq";
 import {
   ArticleInput,
   CatalogProduct,
@@ -60,9 +61,10 @@ export const STATIC_PAGES = [
 
 /**
  * Hosts de los que puede salir una foto: la tienda y su API (R2). Así un
- * artículo solo puede mostrar fotos guardadas por Jandrea: las propias y las
+ * artículo solo puede mostrar fotos guardadas por Jandrea: las propias, las
  * referenciales de banco importadas con subir_foto_stock (src/blog/stock.ts,
- * que rechaza las generadas con IA), nunca enlaces directos a otros sitios.
+ * que rechaza las generadas con IA) y las del almacén del dueño copiadas con
+ * subir_imagen_llampukaq (src/blog/llampukaq.ts), nunca enlaces directos a otros sitios.
  */
 export function allowedImageHosts(apiOrigin: string) {
   const hosts = new Set(["jandrea.art", "store.jandrea.art", "api.jandrea.art", "jandrea-backend.llampukaq.workers.dev"]);
@@ -213,6 +215,7 @@ export async function validateArticle(
     ...imgs,
   ];
   let stockPhotos = 0;
+  let aiPhotos = 0;
   for (const img of allPhotos) {
     const where = img.line ? `línea ${img.line}` : "portada";
     if (!img.url) {
@@ -221,7 +224,7 @@ export async function validateArticle(
     }
     if (!isAllowedImage(img.url, hosts))
       errors.push(
-        `La foto de la ${where} (${img.url.slice(0, 80)}) no es de la tienda. Solo se aceptan las URLs de buscar_fotos, buscar_productos o subir_foto_stock (una foto de Magnific hay que subirla primero).`
+        `La foto de la ${where} (${img.url.slice(0, 80)}) no es de la tienda. Solo se aceptan las URLs de buscar_fotos, buscar_productos, subir_foto_stock o subir_imagen_llampukaq (una foto de Magnific o de imagenes.llampukaq.com hay que subirla primero).`
       );
     else if (isStockPhotoUrl(img.url)) {
       // Foto referencial de banco (Magnific): ambiente o contexto, nunca trabajo de Jandrea.
@@ -232,6 +235,12 @@ export async function validateArticle(
         errors.push(
           `La foto de la línea ${img.line} es referencial (banco de imágenes): ponle el pie de foto que devolvió subir_foto_stock, p. ej. ![…](URL "Foto referencial · Autor / Magnific").`
         );
+    } else if (isAiReferenceUrl(img.url)) {
+      // Imagen generada con IA (Llampukaq): permitida, siempre identificada como referencial.
+      aiPhotos++;
+      if (!img.line) warnings.push("La portada es una imagen referencial (generada con IA): cámbiala por una foto real cuando la haya.");
+      else if (!/imagen referencial/i.test(img.caption || ""))
+        errors.push(`La imagen de la línea ${img.line} está generada con IA: ponle el pie de foto "${AI_CAPTION}", así: ![…](URL "${AI_CAPTION}").`);
     }
     if (!img.alt || img.alt.length < 15) errors.push(`La foto de la ${where} necesita una descripción (alt) de al menos 15 caracteres.`);
   }
@@ -240,8 +249,10 @@ export async function validateArticle(
   if (uniquePhotos < allPhotos.length) warnings.push("Hay fotos repetidas en el artículo.");
   if (stockPhotos > allPhotos.length - stockPhotos)
     warnings.push(
-      `Hay ${stockPhotos} fotos referenciales de banco y ${allPhotos.length - stockPhotos} de Jandrea: las propias deberían ser mayoría.`
+      `Hay ${stockPhotos} fotos referenciales de banco y ${allPhotos.length - stockPhotos - aiPhotos} de Jandrea: las propias deberían ser mayoría.`
     );
+  if (aiPhotos > allPhotos.length / 2)
+    warnings.push(`${aiPhotos} de las ${allPhotos.length} fotos son imágenes referenciales generadas con IA: más de la mitad. Usa más fotos reales si las hay.`);
 
   // Enlaces
   const catalog = opts.catalog ?? (await catalogProducts(db));

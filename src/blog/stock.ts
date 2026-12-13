@@ -5,7 +5,8 @@
  * con el conector de Magnific del dueño (stock_search con ai_generated =
  * "excluded", stock_get, stock_download) y este módulo solo la sube al blog.
  *
- * Regla del dueño: SOLO fotografías reales, nunca imágenes generadas con IA.
+ * Regla del dueño: de Magnific, SOLO fotografías reales, nunca imágenes generadas
+ * con IA (las referenciales de IA entran por otra vía: llampukaq.ts).
  * Las direcciones de Magnific no distinguen las de IA (también van en
  * /free-photo/), así que el dato que cuenta es `aiGenerated` del conector de
  * Magnific, que el agente tiene que pasar y tiene que ser false. Además aquí:
@@ -29,7 +30,7 @@ const MAX_DOWNLOAD = 40 * 1024 * 1024;
 /** Si no se puede reducir, se guarda el original solo hasta este peso. */
 const MAX_ORIGINAL = 12 * 1024 * 1024;
 const MIN_SIDE = 1000;
-const TARGET_SIDE = 2000;
+export const TARGET_SIDE = 2000;
 const PROXY = "https://images.llampukaq.com/v1/images";
 
 /** Clave de R2 de las fotos de banco: el validador las distingue por este prefijo. */
@@ -133,8 +134,8 @@ export function imageSize(b: Uint8Array): { width: number; height: number } | nu
   return null;
 }
 
-async function fetchBytes(url: string, max: number): Promise<Uint8Array | null> {
-  const res = await fetch(url).catch(() => null);
+export async function fetchBytes(url: string, max: number, init?: RequestInit): Promise<Uint8Array | null> {
+  const res = await fetch(url, init).catch(() => null);
   if (!res?.ok) return null;
   if (Number(res.headers.get("Content-Length") || 0) > max) return null;
   const bytes = new Uint8Array(await res.arrayBuffer());
@@ -142,7 +143,7 @@ async function fetchBytes(url: string, max: number): Promise<Uint8Array | null> 
 }
 
 /** Versión JPEG de 2000 px de lado mayor, hecha por el proxy de imágenes (null si falla). */
-async function reduced(url: string, size: { width: number; height: number }) {
+export async function reduced(url: string, size: { width: number; height: number }) {
   const scale = Math.min(1, TARGET_SIDE / Math.max(size.width, size.height));
   const w = Math.round(size.width * scale);
   const bytes = await fetchBytes(`${PROXY}?url=${encodeURIComponent(url)}&output=jpeg&w=${w}&q=85`, MAX_ORIGINAL);

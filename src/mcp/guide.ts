@@ -1,9 +1,13 @@
 /**
  * Guía de redacción del blog que lee Claude (herramienta `leer_guia` del
  * conector MCP). Es la fuente de verdad de cómo se escribe un artículo de
- * jandrea.art/blog. Datos del negocio: solo los que ya publica la web o
- * JANDREA_INFO.md; si cambian (dirección, horarios, materiales), actualízalos aquí.
+ * jandrea.art/blog. Datos del negocio: solo los que publica la web, JANDREA_INFO.md
+ * o confirma el dueño; si cambian (dirección, horarios, materiales), actualízalos aquí.
+ * Dirección, horario, lámparas LED y fin de la impresión 3D: dueño, 2026-12-12.
  */
+
+/** Categorías del catálogo que leer_guia no ofrece: servicios que ya no se dan. */
+export const GUIDE_HIDDEN_CATEGORIES = ["impresion-3d"];
 
 export const GUIDE = `
 # Guía del blog de Jandrea Art (jandrea.art/blog)
@@ -16,6 +20,7 @@ o en el taller. El dueño revisa cada borrador antes de publicarlo.
 1. leer_guia (esta guía) y listar_articulos: no repitas un tema ni compitas con otro artículo.
 2. buscar_fotos y buscar_productos con varias palabras del tema (p. ej. "bautizo", "ángel", "cruz").
    Solo si el dueño pide fotos referenciales o de stock: conector de Magnific + subir_foto_stock (ver "Fotos").
+   Si no hay fotos reales del producto: ver "Imágenes referenciales de Llampukaq".
 3. ver_fotos de las que piensas usar: mira cada una antes de escribir su descripción (alt).
    Nunca describas una foto que no has visto.
 4. crear_borrador con todos los campos. Lee el informe: corrige TODOS los errores con
@@ -25,9 +30,10 @@ o en el taller. El dueño revisa cada borrador antes de publicarlo.
 6. publicar_articulo SOLO cuando el dueño lo pida de forma explícita en la conversación.
 
 ## Datos verificados del negocio (no inventes nada fuera de esto)
-- Jandrea Art: taller de fabricación digital en Quito, Ecuador: corte y grabado láser,
-  impresión 3D y sublimación. Productos propios y trabajos a medida.
-- Punto de venta y taller: Tumbaco, Quito (Abdón Calderón y Eugenio Espejo). Lunes a sábado, 9:00 a 18:00.
+- Jandrea Art: taller de fabricación digital en Quito, Ecuador: corte y grabado láser
+  y sublimación. Productos propios y trabajos a medida.
+- Dirección (punto de venta y taller): Vía Collaqui y Pasaje Los Nardos, Tumbaco, Quito.
+- Horario: lunes a viernes de 10:00 a 20:00 y sábados de 10:00 a 14:00; domingo cerrado.
 - WhatsApp: +593 98 638 7530. Correo: contacto@jandrea.art.
 - Envíos a todo Ecuador (detalles en /politica-de-envios). Formas de pago en /formas-de-pago.
 - Sin pedido mínimo: se puede encargar desde una sola pieza. Hay precio por docena en algunos productos.
@@ -41,17 +47,21 @@ o en el taller. El dueño revisa cada borrador antes de publicarlo.
   (si el diseño ya existe gratis en internet no hay recargo; un diseño creado desde cero se cotiza aparte).
 - Plazos: no prometas fechas. Puedes decir que una pieza sencilla de corte láser suele estar en 24 a 48 horas
   y que el plazo exacto de cada pedido (sobre todo los grandes) se confirma en la proforma.
-- Impresión 3D: PLA Plus (blanco, negro, azul, verde, dorado; multicolor y que brilla en la oscuridad).
-  Archivos STL, OBJ, 3MF, STEP. Postprocesado: lijado, pintura, barnizado.
 - Sublimación: tazas, camisetas, gorras, rompecabezas (48 piezas).
-- No digas que trabajan metal, vidrio plano, madera maciza gruesa (> 10 mm) ni que imprimen en resina
-  para clientes. No inventes cifras de clientes, años de experiencia, premios, testimonios ni reseñas.
+- Lámparas LED de acrílico:
+  - El acrílico se corta con la forma del diseño: retrato o figura.
+  - La base es redonda, negra mate, con una ranura arriba y un botón táctil de encendido.
+  - Incluye cable USB y portapilas para pilas AA (opcional: funciona con o sin pilas).
+  - El control remoto tiene 24 botones: ON y OFF, subir y bajar el brillo, 16 colores incluido el blanco,
+    y los efectos Flash, Strobe, Fade y Smooth.
+- No digas que trabajan metal, vidrio plano, madera maciza gruesa (> 10 mm) ni que imprimen piezas en 3D
+  (ya no se ofrece). No inventes cifras de clientes, años de experiencia, premios, testimonios ni reseñas.
 
 ## Qué página "es dueña" de cada búsqueda (no le robes la búsqueda)
 - /regalos-personalizados: regalos personalizados Quito, Tumbaco, Cumbayá.
 - /regalos-corporativos: regalos corporativos Quito, regalos para empleados.
 - /corte-laser: corte láser y grabado láser en Quito.
-- /impresion-3d, /tazas, /llaveros, /botones, /rompecabezas, /camisetas, /gorras: "{producto} personalizados en Quito".
+- /tazas, /llaveros, /botones, /rompecabezas, /camisetas, /gorras: "{producto} personalizados en Quito".
 - /categoria/navidenos: esferas y adornos navideños (venta).
 Un artículo ataca la búsqueda informativa ("ideas de…", "qué es…", "cómo elegir…") y enlaza a la página
 que vende. Ejemplo: el artículo de regalos para empleados enlaza a /regalos-corporativos.
@@ -114,10 +124,10 @@ Día del Padre, cake toppers.
 - Tabla: | Col 1 | Col 2 |, luego |---|---| y las filas.
 - Tarjetas de productos: [[productos: slug-1, slug-2, slug-3]] sola en su línea (2 a 4 slugs).
 
-## Fotos: solo reales
+## Fotos: primero las reales
 - Usa ÚNICAMENTE URLs que te den buscar_fotos (fotos del taller y de trabajos entregados), buscar_productos
-  (fotos del catálogo) o subir_foto_stock (ver abajo). La API rechaza cualquier otra URL. Nunca imágenes
-  generadas con IA.
+  (fotos del catálogo), subir_foto_stock o subir_imagen_llampukaq (ver abajo). La API rechaza cualquier otra URL.
+- Imágenes generadas con IA: solo las de Llampukaq, con su pie "Imagen referencial". Nunca de otro origen.
 - Algunas fotos del catálogo son referenciales (estudio profesional, nombres en otro idioma, sin rastro del
   taller). En el cuerpo usa sobre todo las de buscar_fotos; de buscar_productos, solo las que se ven hechas
   por Jandrea (marca de agua "Jandrea", la mesa azul del láser, el taller). Míralas antes con ver_fotos.
@@ -141,15 +151,31 @@ Tú eliges las fotos con el conector de Magnific del dueño; este conector solo 
    Si la rechaza, elige otra foto.
 5. Ponla con el pie de foto que devuelve, que dice "Foto referencial":
    ![mesa de boda con centros de mesa y velas](URL "Foto referencial · Autor / Magnific").
-Si stock_download dice que se acabó el límite de descargas: no uses la vista previa y NUNCA generes una imagen
-con IA en su lugar (aunque Magnific lo sugiera). Avisa al dueño y sigue con fotos propias.
-Reglas de las fotos referenciales:
+Si stock_download dice que se acabó el límite de descargas: no uses la vista previa ni generes una imagen con
+Magnific en su lugar (aunque lo sugiera). Avisa al dueño y sigue con fotos propias.
+Reglas de las fotos referenciales de banco:
 - Son ambiente o contexto (una mesa de boda, un árbol de Navidad, una oficina, manos envolviendo un regalo).
   Nunca muestran un producto como si lo hubiera hecho Jandrea y nunca van de portada.
 - No las describas como trabajo del taller ("este centro de mesa que hicimos"). El texto habla de ellas como
   ejemplo o idea.
 - Las fotos propias van primero: las referenciales completan, no reemplazan (que no sean mayoría).
 - Las ya subidas salen en buscar_fotos con incluir_referenciales = true: reutilízalas en vez de descargarlas otra vez.
+
+### Imágenes referenciales de Llampukaq
+Se usan cuando no hay fotos reales del producto (por ejemplo, lámparas LED de acrílico). Salen del almacén del
+dueño (https://imagenes.llampukaq.com, conector "Imagenes LLK"): imágenes generadas con IA y algunas fotos suyas.
+1. Mira primero si ya hay una subida: buscar_fotos con incluir_referenciales = true (origen "llampukaq").
+2. Si no, en Imagenes LLK: listar_imagenes para buscar una guardada, o generar_imagen para crear una nueva que
+   respete los datos verificados del producto.
+3. Mira la imagen (ver_imagenes) antes de usarla: descártala si muestra algo que Jandrea no hace o no entrega así.
+4. subir_imagen_llampukaq con la url, la descripción de lo que viste y generada_con_ia (true si es de IA; false solo
+   si es una foto real del dueño).
+5. Usa en el artículo la URL que devuelve, no la de imagenes.llampukaq.com.
+Reglas:
+- Siempre con el pie "Imagen referencial": ![lámpara de acrílico con la silueta de una pareja](URL "Imagen referencial").
+  Sin ese pie, una imagen de IA bloquea la publicación. Solo las fotos reales del dueño pueden ir sin pie.
+- Nunca las describas como un trabajo entregado ("esta lámpara que hicimos"): son un ejemplo de cómo se ve.
+- Pueden ir de portada si no hay una foto real (el informe lo avisa). Que no sean más de la mitad de las fotos.
 
 ## Estilo
 - Español de Ecuador, tutea al lector ("tú"). Cercano, concreto, sin exagerar.
@@ -165,4 +191,6 @@ export const SERVER_INSTRUCTIONS =
   "los datos verificados del negocio, el plan de artículos y las reglas. Usa solo fotos reales de " +
   "buscar_fotos o buscar_productos; fotos referenciales de Magnific (nunca generadas con IA) solo si el dueño " +
   "las pide: búscalas con el conector de Magnific (ai_generated = excluded) y súbelas con subir_foto_stock. " +
+  "Si no hay fotos reales del producto, usa imágenes de Imagenes LLK subidas con subir_imagen_llampukaq, con el pie " +
+  "\"Imagen referencial\". " +
   "Publica solo cuando el dueño lo pida.";

@@ -12,9 +12,10 @@ import * as service from "../blog/service";
 import { Report } from "../blog/validate";
 import { fold } from "../blog/markdown";
 import * as stock from "../blog/stock";
-import { GUIDE, SERVER_INSTRUCTIONS } from "./guide";
+import * as llampukaq from "../blog/llampukaq";
+import { GUIDE, GUIDE_HIDDEN_CATEGORIES, SERVER_INSTRUCTIONS } from "./guide";
 
-const SERVER_INFO = { name: "jandrea-blog", title: "Blog de Jandrea Art", version: "1.1.0" };
+const SERVER_INFO = { name: "jandrea-blog", title: "Blog de Jandrea Art", version: "1.2.0" };
 const DEFAULT_PROTOCOL = "2025-06-18";
 
 type Json = Record<string, unknown>;
@@ -50,7 +51,7 @@ const ARTICLE_PROPS: Json = {
   keyword: { type: "string", description: "Búsqueda principal, tal como la escribe la gente." },
   keywords: { type: "array", items: { type: "string" }, description: "3-8 búsquedas secundarias." },
   category: { type: "string", enum: ["ideas", "guias", "temporada"] },
-  coverImage: { type: "string", description: "URL de la foto de portada (de buscar_fotos o buscar_productos)." },
+  coverImage: { type: "string", description: "URL de la foto de portada (de buscar_fotos, buscar_productos o subir_imagen_llampukaq)." },
   coverAlt: { type: "string", description: "Descripción concreta de la portada (lo que se ve)." },
   summary: { type: "array", items: { type: "string" }, description: "Resumen rápido: 3-6 viñetas." },
   body: { type: "string", description: "Cuerpo en el Markdown de la guía (## secciones, fotos, enlaces internos, [[productos: …]])." },
@@ -115,7 +116,7 @@ const TOOLS = [
         incluir_referenciales: {
           type: "boolean",
           description:
-            "true para incluir también las fotos referenciales de Magnific ya subidas (por defecto no). Solo si el dueño pidió fotos referenciales.",
+            "true para incluir también las referenciales ya subidas, de Magnific y de Llampukaq, con su origen (por defecto no). Úsalo si el dueño pidió fotos referenciales o si no hay fotos reales del producto.",
         },
       },
     },
@@ -171,6 +172,35 @@ const TOOLS = [
         etiquetas: { type: "array", items: { type: "string" }, description: "2-8 etiquetas del tema (ej. 'boda', 'mesa', 'navidad')." },
       },
       required: ["id_magnific", "url", "generada_con_ia", "descripcion"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: "subir_imagen_llampukaq",
+    title: "Subir imagen de Llampukaq",
+    description:
+      "Copia al blog una imagen del almacén del dueño (https://imagenes.llampukaq.com/i/…, conector Imagenes LLK) y devuelve su URL para el artículo. Sirve para imágenes referenciales generadas con IA (pie de foto obligatorio: \"Imagen referencial\") y para fotos reales del dueño. JPG, PNG o WebP de hasta 20 MB. Si esa URL ya se subió, devuelve la que está guardada.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", description: "URL exacta de la imagen: https://imagenes.llampukaq.com/i/… Cualquier otro dominio se rechaza." },
+        descripcion: {
+          type: "string",
+          minLength: 15,
+          maxLength: 300,
+          description: "Lo que se ve en la imagen (alt), escrito después de mirarla. 15 a 300 caracteres.",
+        },
+        generada_con_ia: { type: "boolean", description: "true si la imagen está generada con IA; false solo si es una foto real del dueño." },
+        titulo: { type: "string", description: "Título interno (no se publica)." },
+        etiquetas: {
+          type: "array",
+          items: { type: "string" },
+          minItems: 2,
+          maxItems: 8,
+          description: "2-8 etiquetas del tema (ej. 'lámpara', 'led', 'acrílico').",
+        },
+      },
+      required: ["url", "descripcion", "generada_con_ia"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
@@ -290,12 +320,19 @@ async function searchProducts(t: ToolContext, args: Json): Promise<ToolResult> {
   return text(JSON.stringify({ total: items.length, productos: items }, null, 1));
 }
 
+/** Marca de una foto referencial (de dónde salió), o undefined si es del taller. */
+function referenceOrigin(source: string | null) {
+  if (stock.isStockSource(source)) return { referencial: true, origen: "magnific" };
+  const llk = llampukaq.parseSource(source);
+  return llk ? { referencial: true, origen: "llampukaq", generada_con_ia: llk.ai, url_origen: llk.url } : undefined;
+}
+
 async function searchPhotos(t: ToolContext, args: Json): Promise<ToolResult> {
   const q = fold(String(args.consulta || "")).split(/\s+/).filter((w) => w.length > 1);
   const limit = Math.min(Math.max(Number(args.limite) || 40, 1), 150);
   const withStock = args.incluir_referenciales === true;
   const photos = (await store.listPhotos(t.env.DB, { approvedOnly: true })).filter(
-    (p) => withStock || !stock.isStockSource(p.source)
+    (p) => withStock || !referenceOrigin(p.source)
   );
   const scored = photos
     .map((p) => {
@@ -312,7 +349,7 @@ async function searchPhotos(t: ToolContext, args: Json): Promise<ToolResult> {
       descripcion: p.alt,
       etiquetas: p.tags,
       orientacion: p.width && p.height ? (p.width > p.height * 1.1 ? "horizontal" : p.height > p.width * 1.1 ? "vertical" : "cuadrada") : "desconocida",
-      ...(stock.isStockSource(p.source) ? { referencial: true } : {}),
+      ...referenceOrigin(p.source),
       nota: p.notes || undefined,
     }));
   if (!scored.length) return text("No hay fotos con esas palabras. Prueba otra consulta o llama sin consulta para ver todas.");
@@ -355,6 +392,49 @@ async function uploadStockPhoto(t: ToolContext, args: Json): Promise<ToolResult>
     );
   } catch (err) {
     if (err instanceof stock.StockError) return text(err.message, true);
+    throw err;
+  }
+}
+
+async function uploadLlampukaqImage(t: ToolContext, args: Json): Promise<ToolResult> {
+  const clean = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ");
+  const alt = clean(args.descripcion);
+  if (alt.length < 15 || alt.length > 300)
+    return text(`Escribe lo que se ve en la imagen (descripcion) en 15 a 300 caracteres; tiene ${alt.length}.`, true);
+  if (typeof args.generada_con_ia !== "boolean")
+    return text("Falta generada_con_ia: true si la imagen está generada con IA, false si es una foto real del dueño.", true);
+  const tags = (Array.isArray(args.etiquetas) ? args.etiquetas : []).map((x) => fold(String(x)).trim()).filter(Boolean);
+  if (args.etiquetas !== undefined && (tags.length < 2 || tags.length > 8)) return text("Pasa entre 2 y 8 etiquetas, o ninguna.", true);
+  try {
+    const { photo: p, reused } = await llampukaq.uploadLlampukaqImage(t.env, t.origin, {
+      url: clean(args.url),
+      ai: args.generada_con_ia,
+      title: clean(args.titulo).slice(0, 200) || null,
+      alt,
+      tags,
+    });
+    const ai = llampukaq.parseSource(p.source)?.ai ?? args.generada_con_ia;
+    const lines = [
+      reused ? "Esa imagen ya estaba en el blog (no se volvió a subir)." : "Imagen subida a la biblioteca del blog.",
+      `URL para el artículo: ${p.url}`,
+      `Descripción guardada: ${p.alt}`,
+      `Tamaño: ${p.width} × ${p.height}`,
+      `Origen: llampukaq · referencial: sí · generada con IA: ${ai ? "sí" : "no"}`,
+    ];
+    if (ai !== args.generada_con_ia)
+      lines.push(
+        `OJO: está guardada como ${ai ? "generada con IA" : "foto real"} y ahora dices lo contrario. Vale lo guardado; para corregirlo, el dueño la borra en /admin y se vuelve a subir.`
+      );
+    if (ai)
+      lines.push(
+        `Pie de foto OBLIGATORIO en el cuerpo: "${llampukaq.AI_CAPTION}"`,
+        `Úsala así, sola en su línea: ![${p.alt}](${p.url} "${llampukaq.AI_CAPTION}")`,
+        "Puede ir de portada (el informe lo avisa). Nunca la describas como un trabajo entregado."
+      );
+    else lines.push("Sin pie de foto obligatorio.", `Úsala así, sola en su línea: ![${p.alt}](${p.url})`);
+    return text(lines.join("\n"));
+  } catch (err) {
+    if (err instanceof llampukaq.LlampukaqError) return text(err.message, true);
     throw err;
   }
 }
@@ -417,6 +497,7 @@ async function callTool(name: string, args: Json, t: ToolContext): Promise<ToolR
       const list = articles.length ? articles.map((a) => `- ${articleLine(a, t)}`).join("\n") : "- (todavía no hay artículos)";
       return text(
         `${GUIDE}\n\n## Artículos existentes\n${list}\n\n## Categorías del catálogo (rutas /categoria/<slug>)\n${cats
+          .filter((c) => !GUIDE_HIDDEN_CATEGORIES.includes(c.slug))
           .map((c) => `- ${c.title}: ${c.path}`)
           .join("\n")}`
       );
@@ -447,6 +528,8 @@ async function callTool(name: string, args: Json, t: ToolContext): Promise<ToolR
     }
     case "subir_foto_stock":
       return uploadStockPhoto(t, args);
+    case "subir_imagen_llampukaq":
+      return uploadLlampukaqImage(t, args);
     case "crear_borrador": {
       const r = await service.createArticle(t.env, args, { origin: t.origin, createdBy: "claude" });
       return resultText(r, t, "Borrador creado");
