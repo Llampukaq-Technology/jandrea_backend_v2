@@ -450,9 +450,53 @@ async function refreshDelivery<
 
 // ─── Público ─────────────────────────────────────────────────────────────────
 
+/** Valida los archivos de referencia (mismas reglas que /cotizacion). */
+function validarArchivosAdjuntos(archivos: File[]): { message: string; status?: 413 } | null {
+  if (archivos.length > MAX_ARCHIVOS) return { message: `Máximo ${MAX_ARCHIVOS} archivos` };
+  let total = 0;
+  for (const f of archivos) {
+    if (!EXTENSIONES[extension(f.name)]) {
+      return { message: `${nombreSeguro(f.name)}: formato no permitido` };
+    }
+    if (f.size > MAX_ARCHIVO) {
+      return { message: `${nombreSeguro(f.name)}: pesa más de 10 MB`, status: 413 };
+    }
+    total += f.size;
+  }
+  if (total > MAX_TOTAL) {
+    return { message: "Entre todos los archivos no pueden pasar de 30 MB", status: 413 };
+  }
+  return null;
+}
+
+// Acepta JSON (como siempre) o multipart/form-data: los mismos campos, `items`
+// como JSON en texto y hasta 5 `archivos` de referencia (se guardan en R2 y
+// quedan en lead.adjuntos, igual que en /cotizacion).
 leadsRouter.post("/", async (c) => {
+  const subidos: string[] = [];
   try {
-    const body = await c.req.json().catch(() => null);
+    let body: any = null;
+    let archivos: File[] = [];
+    if ((c.req.header("content-type") || "").includes("multipart/form-data")) {
+      const form = await c.req.formData().catch(() => null);
+      if (form) {
+        let items: unknown = [];
+        try {
+          items = JSON.parse(String(form.get("items") || "[]"));
+        } catch {
+          return c.json({ success: false, message: "Solicitud inválida" }, 400);
+        }
+        body = { items };
+        for (const k of ["tipo", "nombre", "email", "telefono", "cedulaRuc", "direccion", "notas", "website"]) {
+          body[k] = form.get(k);
+        }
+        archivos = form
+          .getAll("archivos")
+          .filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f && f.size > 0);
+      }
+    } else {
+      body = await c.req.json().catch(() => null);
+    }
     if (!body) return c.json({ success: false, message: "Solicitud inválida" }, 400);
 
     // Honeypot: campo oculto que solo rellenan los bots.
@@ -463,10 +507,31 @@ leadsRouter.post("/", async (c) => {
       return c.json({ success: false, message: parsed.message, field: parsed.field }, 400);
     }
 
+    const errArchivos = validarArchivosAdjuntos(archivos);
+    if (errArchivos) {
+      return c.json(
+        { success: false, message: errArchivos.message, field: "archivos" },
+        errArchivos.status ?? 400
+      );
+    }
+
     const prisma = await prismaClients.fetch(c.env.DB);
     const ip = c.req.header("cf-connecting-ip") || null;
     if (await excedeLimite(prisma, ip)) {
       return c.json({ success: false, message: LIMITE_MSG }, 429);
+    }
+
+    // Bucket privado: se sube después de validar y del límite de solicitudes.
+    const mes = new Date().toISOString().slice(0, 7);
+    const adjuntos: Adjunto[] = [];
+    for (const f of archivos) {
+      const ext = extension(f.name);
+      const key = `cotizaciones/${mes}/${crypto.randomUUID()}.${ext}`;
+      await c.env.RECEIPTS_BUCKET.put(key, f.stream(), {
+        httpMetadata: { contentType: EXTENSIONES[ext] },
+      });
+      subidos.push(key);
+      adjuntos.push({ key, name: nombreSeguro(f.name), size: f.size, type: EXTENSIONES[ext] });
     }
 
     // El título y el enlace salen de la base de datos (no del cliente) cuando
@@ -496,6 +561,7 @@ leadsRouter.post("/", async (c) => {
         ...contact,
         items: JSON.stringify(items),
         totalItems: items.reduce((acc, i) => acc + i.quantity, 0),
+        adjuntos: adjuntos.length ? JSON.stringify(adjuntos) : null,
         ip,
       },
     });
@@ -508,6 +574,9 @@ leadsRouter.post("/", async (c) => {
     return c.json({ success: true, id: lead.id }, 201);
   } catch (error: any) {
     console.error("[Create Lead Error]", error);
+    if (subidos.length) {
+      await c.env.RECEIPTS_BUCKET.delete(subidos).catch(() => {});
+    }
     return c.json(
       { success: false, message: "No pudimos registrar tu solicitud. Intenta de nuevo." },
       500
