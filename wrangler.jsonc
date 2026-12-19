@@ -22,8 +22,15 @@
   "send_email": [{ "name": "EMAIL" }],
   "vars": {
     "EMAIL_FROM": "contacto@jandrea.art",
-    "CF_ZONE_ID": "e67a9fbe75fa39c924bd400d6fe4aee7"
+    "CF_ZONE_ID": "e67a9fbe75fa39c924bd400d6fe4aee7",
+    // ERPNext: de aquí salen productos, banners y catálogos (src/erp).
+    // ERP_KEY y ERP_WEBHOOK_SECRET son secretos: `wrangler secret put <nombre>`.
+    "ERP_ENDPOINT": "https://sistema.llampukaq.com",
+    "ERP_EMPRESA": "Jandrea",
+    "ERP_PRICE_LIST": "B2C"
   },
+  // Sincronización diaria con ERPNext: 04:00 en Ecuador (los cron van en UTC).
+  "triggers": { "crons": ["0 9 * * *"] },
   // Sesiones OAuth del conector de Claude para el blog (src/mcp, src/index.ts).
   "kv_namespaces": [
     {

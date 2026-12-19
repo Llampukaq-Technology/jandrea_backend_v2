@@ -1,8 +1,10 @@
 /**
- * Acceso a D1 del blog: artículos, biblioteca de fotos y búsqueda de productos
- * del catálogo. SQL directo (sin Prisma), igual que routes/banners.tsx: el blog
+ * Acceso a D1 del blog: artículos y biblioteca de fotos. Los productos del
+ * catálogo vienen de ERPNext (src/erp). SQL directo (sin Prisma), igual que routes/banners.tsx: el blog
  * y el conector de Claude no deben depender del motor de Prisma.
  */
+import { Bindings } from "../../types/types";
+import { getCatalog } from "../erp/sync";
 import { formatWords } from "./markdown";
 
 // ─── Tipos ───────────────────────────────────────────────────────────────────
@@ -275,55 +277,34 @@ export interface CatalogProduct {
 }
 
 /** Todos los productos públicos con su slug de URL (el mismo que usa el frontend). */
-export async function catalogProducts(db: D1Database): Promise<CatalogProduct[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT p."id", p."title", p."description", p."inStock", c."title" AS "category"
-       FROM "Producto" p JOIN "Categoria" c ON c."id" = p."categoryId"
-       WHERE COALESCE(p."isPrivate", 0) = 0 AND p."title" IS NOT NULL AND TRIM(p."title") != ''`
-    )
-    .all<{ id: string; title: string; description: string | null; inStock: number | null; category: string }>();
-  return results.map((r) => {
-    const slug = formatWords(r.title);
+export async function catalogProducts(env: Bindings): Promise<CatalogProduct[]> {
+  const { products, categories } = await getCatalog(env);
+  const categoryTitle = new Map(categories.map((c) => [c.id, c.title]));
+  return products.map((p) => {
+    const slug = formatWords(p.title);
+    const category = categoryTitle.get(p.categoryId) ?? "";
     return {
-      id: r.id,
-      title: r.title.trim(),
+      id: p.id,
+      title: p.title,
       slug,
       path: `/producto/${slug}`,
-      category: r.category,
-      categorySlug: formatWords(r.category),
-      description: (r.description || "").trim(),
-      inStock: r.inStock !== 0,
+      category,
+      categorySlug: formatWords(category),
+      description: p.description,
+      inStock: p.inStock,
     };
   });
 }
 
-/** Fotos de cada producto, sin la primera de cada variante (el recorte main.png), como /products/preview. */
-export async function productPhotos(db: D1Database, ids: string[]): Promise<Map<string, string[]>> {
-  const out = new Map<string, string[]>();
-  if (!ids.length) return out;
-  const marks = ids.map((_, i) => `?${i + 1}`).join(",");
-  const { results } = await db
-    .prepare(
-      `SELECT v."productoId" AS "pid", v."id" AS "vid", i."src" AS "src"
-       FROM "Imagenes" i JOIN "Variants_producto" v ON v."id" = i."variantId"
-       WHERE v."productoId" IN (${marks}) AND COALESCE(i."isVideo", 0) = 0
-       ORDER BY v.rowid, i.rowid`
-    )
-    .bind(...ids)
-    .all<{ pid: string; vid: string; src: string }>();
-  const seenVariant = new Set<string>();
-  for (const r of results) {
-    if (!seenVariant.has(r.vid)) {
-      seenVariant.add(r.vid); // primera imagen de la variante = recorte
-      continue;
-    }
-    const src = normalizeAssetUrl(r.src);
-    const list = out.get(r.pid) || [];
-    if (!list.includes(src)) list.push(src);
-    out.set(r.pid, list);
-  }
-  return out;
+/** Fotos de cada producto, sin repetir. */
+export async function productPhotos(env: Bindings, ids: string[]): Promise<Map<string, string[]>> {
+  const { byId } = await getCatalog(env);
+  return new Map(
+    ids.map((id) => [
+      id,
+      [...new Set((byId.get(id)?.variants ?? []).flatMap((v) => v.images.map((i) => normalizeAssetUrl(i.src))))],
+    ])
+  );
 }
 
 /**
@@ -336,9 +317,11 @@ export function normalizeAssetUrl(src: string) {
     .replace(/^https?:\/\/jandrea-backend\.llampukaq\.workers\.dev\//, "https://api.jandrea.art/");
 }
 
-export async function catalogCategories(db: D1Database) {
-  const { results } = await db
-    .prepare(`SELECT "title" FROM "Categoria" ORDER BY "position" ASC`)
-    .all<{ title: string }>();
-  return results.map((r) => ({ title: r.title, slug: formatWords(r.title), path: `/categoria/${formatWords(r.title)}` }));
+export async function catalogCategories(env: Bindings) {
+  const { categories } = await getCatalog(env);
+  return categories.map((c) => ({
+    title: c.title,
+    slug: formatWords(c.title),
+    path: `/categoria/${formatWords(c.title)}`,
+  }));
 }

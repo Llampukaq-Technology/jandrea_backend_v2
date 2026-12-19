@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { Bindings } from "../types/types";
 import prismaClients from "../src/lib/prismaClients";
 import { createAuth } from "../src/lib/auth";
+import { getCatalog } from "../src/erp/sync";
+import { withCutout } from "../src/erp/queries";
 
 const userRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -36,28 +38,29 @@ userRouter.get("/favorites", async (c) => {
     const user = c.get("user") as { id: string };
     const prisma = await prismaClients.fetch(c.env.DB);
 
-    const favorites = await prisma.userFavorite.findMany({
-      where: { userId: user.id },
-      include: {
+    const [rows, { byId }] = await Promise.all([
+      prisma.userFavorite.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
+      getCatalog(c.env),
+    ]);
+    // Un favorito cuyo producto ya no está publicado no se muestra (se conserva por si vuelve).
+    const favorites = rows.flatMap((row) => {
+      const p = byId.get(row.productoId);
+      if (!p) return [];
+      return {
+        ...row,
         producto: {
-          select: {
-            id: true,
-            title: true,
-            identificador: true,
-            price: true,
-            categoryId: true,
-            variants: {
-              select: {
-                price: true,
-                priceWithoutOff: true,
-                images: { select: { src: true } },
-              },
-              take: 1,
-            },
-          },
+          id: p.id,
+          title: p.title,
+          identificador: p.identificador,
+          price: p.price,
+          categoryId: p.categoryId,
+          variants: p.variants.slice(0, 1).map((v) => ({
+            price: v.price,
+            priceWithoutOff: v.priceWithoutOff,
+            images: withCutout(v).map(({ src }) => ({ src })),
+          })),
         },
-      },
-      orderBy: { createdAt: "desc" },
+      };
     });
 
     return c.json({ success: true, favorites });

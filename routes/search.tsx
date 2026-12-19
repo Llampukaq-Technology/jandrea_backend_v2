@@ -1,60 +1,28 @@
 import { Hono } from "hono";
-import prismaClients from "../src/lib/prismaClients";
 import { Bindings } from "../types/types";
+import { fold } from "../src/blog/markdown";
+import { getCatalog } from "../src/erp/sync";
+import { paginate, toCard } from "../src/erp/queries";
 
 const searchRouter = new Hono<{ Bindings: Bindings }>();
 
+// Productos cuyo título o descripción contiene cualquiera de los términos (sin tildes ni mayúsculas).
 searchRouter.post("/", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  try {
-    const body = await c.req.json();
-    const searchTerms: string[] = body.search;
-
-    if (!searchTerms || !Array.isArray(searchTerms) || searchTerms.length === 0) {
-      return c.json({ error: "Se requiere un array de términos en 'search'" }, 400);
-    }
-
-    // Construir condiciones OR: que coincida con cualquier término en title o description
-    const orConditions = searchTerms.flatMap((term) => [
-      { title: { contains: term } },
-      { description: { contains: term } },
-    ]);
-
-    const page = parseInt(body.page || "1");
-    const limit = parseInt(body.limit || "20");
-    const skip = (page - 1) * limit;
-
-    const productos = await prisma.producto.findMany({
-      where: { OR: orConditions },
-      skip,
-      take: limit,
-      include: {
-        topicTags: true,
-        variants: {
-          select: {
-            price: true,
-            priceWithoutOff: true,
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-              select: { src: true },
-            },
-          },
-        },
-      },
-    });
-
-    const total = await prisma.producto.count({
-      where: { OR: orConditions },
-    });
-
-    const hasNextPage = skip + productos.length < total;
-
-    return c.json({ productos, total, page, limit, hasNextPage });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error en la búsqueda" }, 500);
+  const body = await c.req.json().catch(() => null);
+  const terms: string[] = (Array.isArray(body?.search) ? body.search : [])
+    .filter((t: unknown): t is string => typeof t === "string")
+    .map((t: string) => fold(t).trim())
+    .filter(Boolean);
+  if (!terms.length) {
+    return c.json({ error: "Se requiere un array de términos en 'search'" }, 400);
   }
+  const { products } = await getCatalog(c.env);
+  const found = products.filter((p) => {
+    const text = fold(`${p.title}\n${p.description}`);
+    return terms.some((t) => text.includes(t));
+  });
+  const { items, total, page, limit, hasNextPage } = paginate(found, body.page, body.limit, 20);
+  return c.json({ productos: items.map(toCard), total, page, limit, hasNextPage });
 });
 
 export default searchRouter;

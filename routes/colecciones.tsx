@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { Bindings } from "../types/types";
 import prismaClients from "../src/lib/prismaClients";
-import { Producto } from "../types/Product";
 import { formatWords } from "../utils/formatWord";
+import { getCatalog } from "../src/erp/sync";
+import { hasTag, paginate, sortProducts, toCollectionItem } from "../src/erp/queries";
 
 const coleccionesRouter = new Hono<{ Bindings: Bindings }>();
 
@@ -142,183 +143,51 @@ coleccionesRouter.delete("/delete/:id", async (c) => {
   return c.json({ message: "Colección eliminada exitosamente" });
 });
 
+// Los productos de una colección son los que llevan su etiqueta en ERPNext.
+async function productsByTag(env: Bindings, tag: string, page: unknown, limit: unknown) {
+  const { products } = await getCatalog(env);
+  const list = sortProducts(
+    products.filter((p) => hasTag(p, [tag])),
+    [{ field: "createdAt", direction: "desc" }]
+  );
+  const r = paginate(list, page, limit, 20);
+  return {
+    success: true,
+    tag,
+    productos: r.items.map(toCollectionItem),
+    pagination: {
+      currentPage: r.page,
+      totalPages: r.totalPages,
+      totalProductos: r.total,
+      limit: r.limit,
+      hasNextPage: r.hasNextPage,
+      hasPrevPage: r.hasPrevPage,
+    },
+  };
+}
+
 // Obtener productos filtrados por tag con paginación
 coleccionesRouter.post("/by-tag", async (c) => {
-  try {
-    const body = await c.req.json();
-    const { word, page = 1, limit = 20 } = body;
-
-    if (!word) {
-      return c.json({ error: "El campo 'word' (tag) es requerido" }, 400);
-    }
-
-    const prisma = await prismaClients.fetch(c.env.DB);
-    const skip = (page - 1) * limit;
-
-    // Buscar productos que tengan el tag especificado
-    const productos = await prisma.producto.findMany({
-      where: {
-        topicTags: {
-          some: {
-            tag: word,
-          },
-        },
-      },
-      skip,
-      take: limit,
-      orderBy: {
-        createdAt: "desc",
-      },
-      include: {
-        variants: {
-          include: {
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-            },
-          },
-        },
-      },
-    });
-
-    // Contar total de productos con ese tag
-    const totalProductos = await prisma.producto.count({
-      where: {
-        topicTags: {
-          some: {
-            tag: word,
-          },
-        },
-      },
-    });
-
-    // Calcular metadata de paginación
-    const totalPages = Math.ceil(totalProductos / limit);
-    const hasNextPage = page < totalPages;
-    const hasPrevPage = page > 1;
-
-    return c.json({
-      success: true,
-      tag: word,
-      productos,
-      pagination: {
-        currentPage: page,
-        totalPages,
-        totalProductos,
-        limit,
-        hasNextPage,
-        hasPrevPage,
-      },
-    });
-  } catch (error) {
-    console.error("Error al obtener productos por tag:", error);
-    return c.json(
-      {
-        success: false,
-        error: "Error al obtener productos por tag",
-        details: error,
-      },
-      500
-    );
+  const body = await c.req.json().catch(() => null);
+  if (!body?.word) {
+    return c.json({ error: "El campo 'word' (tag) es requerido" }, 400);
   }
+  return c.json(await productsByTag(c.env, String(body.word), body.page, body.limit));
 });
 
+// Igual, pero a partir del título (o slug) de la colección
 coleccionesRouter.post("/by-tag/getStaticProps", async (c) => {
-  try {
-    const body = await c.req.json();
-    const { title, page = 1, limit = 20 } = body;
-
-    if (!title) {
-      return c.json({ error: "El campo 'title' (tag) es requerido" }, 400);
-    }
-
-    const prisma = await prismaClients.fetch(c.env.DB);
-    const skip = (page - 1) * limit;
-
-    // Función para convertir slug a texto normalizado
-
-    // Convertir el slug a texto (servilleteros-decorativos -> servilleteros decorativos)
-    const normalizedWord = formatWords(title);
-
-    // Primero buscar todas las colecciones y filtrar en JavaScript para case-insensitive
-    const todasLasColecciones = await prisma.coleccionesTag.findMany();
-    const coleccion = todasLasColecciones.find(
-      (col) =>
-        col.title && formatWords(col.title.toLowerCase()) === normalizedWord
-    );
-
-    if (!coleccion) {
-      return c.json({ error: "Colección no encontrada" }, 404);
-    }
-
-    // Usar el word original de la colección para buscar productos
-    const tagOriginal = coleccion.word;
-
-    // Buscar productos que tengan el tag especificado
-    const productos = await prisma.producto.findMany({
-      where: {
-        topicTags: {
-          some: {
-            tag: tagOriginal,
-          },
-        },
-      },
-      skip,
-      take: limit,
-      orderBy: {
-        createdAt: "desc",
-      },
-      include: {
-        variants: {
-          include: {
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-            },
-          },
-        },
-      },
-    });
-
-    // Contar total de productos con ese tag
-    const totalProductos = await prisma.producto.count({
-      where: {
-        topicTags: {
-          some: {
-            tag: tagOriginal,
-          },
-        },
-      },
-    });
-
-    // Calcular metadata de paginación
-    const totalPages = Math.ceil(totalProductos / limit);
-    const hasNextPage = page < totalPages;
-    const hasPrevPage = page > 1;
-
-    return c.json({
-      success: true,
-      tag: tagOriginal,
-      // coleccion: coleccion,
-      productos,
-      pagination: {
-        currentPage: page,
-        totalPages,
-        totalProductos,
-        limit,
-        hasNextPage,
-        hasPrevPage,
-      },
-    });
-  } catch (error) {
-    console.error("Error al obtener productos por tag:", error);
-    return c.json(
-      {
-        success: false,
-        error: "Error al obtener productos por tag",
-        details: error,
-      },
-      500
-    );
+  const body = await c.req.json().catch(() => null);
+  if (!body?.title) {
+    return c.json({ error: "El campo 'title' (tag) es requerido" }, 400);
   }
+  const wanted = formatWords(String(body.title));
+  const prisma = await prismaClients.fetch(c.env.DB);
+  const coleccion = (await prisma.coleccionesTag.findMany()).find(
+    (col) => col.title && formatWords(col.title.toLowerCase()) === wanted
+  );
+  if (!coleccion) return c.json({ error: "Colección no encontrada" }, 404);
+  return c.json(await productsByTag(c.env, coleccion.word, body.page, body.limit));
 });
 
 export default coleccionesRouter;

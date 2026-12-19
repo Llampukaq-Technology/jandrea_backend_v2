@@ -23,6 +23,9 @@ import leadsRouter from "../routes/leads";
 import bannersRouter from "../routes/banners";
 import articlesRouter from "../routes/articles";
 import blogPhotosRouter from "../routes/blogPhotos";
+import catalogsRouter from "../routes/catalogs";
+import deploymentWebhookRouter from "../routes/deploymentWebhook";
+import { syncFromErp } from "./erp/sync";
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { handleMcp } from "./mcp/server";
 import { authorizeGet, authorizePost } from "./mcp/authorize";
@@ -95,6 +98,8 @@ app.route("/leads", leadsRouter);
 app.route("/banners", bannersRouter);
 app.route("/articles", articlesRouter);
 app.route("/blog-photos", blogPhotosRouter);
+app.route("/catalogs", catalogsRouter);
+app.route("/deployment_webhook", deploymentWebhookRouter);
 
 // ─── Conector de Claude (MCP) para el blog ───────────────────────────────────
 // Página de autorización (OAuth). Las rutas /oauth/*, /.well-known/* y /mcp las
@@ -140,5 +145,9 @@ export default {
     const base = (env.PUBLIC_API_URL || "https://api.jandrea.art").replace(/\/+$/, "");
     if (!provider || provider.base !== base) provider = { base, instance: createProvider(base) };
     return provider.instance.fetch(request, env, ctx);
+  },
+  /** Cron diario (wrangler.jsonc → triggers): trae los cambios de ERPNext. */
+  async scheduled(_event: ScheduledController, env: Bindings, _ctx: ExecutionContext) {
+    await syncFromErp(env, "cron");
   },
 };

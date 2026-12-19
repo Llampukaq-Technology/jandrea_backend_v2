@@ -43,6 +43,16 @@ export type Bindings = {
   OAUTH_KV: KVNamespace;
   /** Deploy hook de Cloudflare Pages (secreto): build nuevo de jandrea.art al publicar en el blog. */
   PAGES_DEPLOY_HOOK_URL?: string;
+  /** ERPNext, de donde salen productos, banners y catálogos (src/erp), p. ej. https://sistema.llampukaq.com */
+  ERP_ENDPOINT?: string;
+  /** "api_key:api_secret" de un usuario de ERPNext con permiso de lectura (`wrangler secret put ERP_KEY`). */
+  ERP_KEY?: string;
+  /** Valor de custom_empresa que se publica (por defecto "Jandrea"). */
+  ERP_EMPRESA?: string;
+  /** Lista de precios de venta (por defecto "B2C"). */
+  ERP_PRICE_LIST?: string;
+  /** Secreto de POST /deployment_webhook (`wrangler secret put ERP_WEBHOOK_SECRET`). */
+  ERP_WEBHOOK_SECRET?: string;
   /** Origen público de esta API (por defecto https://api.jandrea.art; en local http://localhost:8799). */
   PUBLIC_API_URL?: string;
   /** Origen del sitio (por defecto https://jandrea.art): enlaces de vista previa del blog. */

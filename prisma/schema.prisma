@@ -68,10 +68,10 @@ model Verification {
 model UserFavorite {
   id         String    @id @default(cuid())
   userId     String
+  /// id del producto en la API (src/erp). Sin relación: los productos viven en ERPNext.
   productoId String
   createdAt  DateTime  @default(now())
   user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  producto   Producto  @relation(fields: [productoId], references: [id], onDelete: Cascade)
   @@unique([userId, productoId])
   @@index([userId])
 }
@@ -169,7 +169,6 @@ model Producto {
   isPrivate     Boolean?              @default(false)
   topicTags     TopicTag[]
   recomendados  ProductoRecomendado[]
-  favorites     UserFavorite[]
 }
 
 model TopicTag {

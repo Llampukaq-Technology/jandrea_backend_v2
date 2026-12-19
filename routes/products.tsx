@@ -1,416 +1,128 @@
 import { Hono } from "hono";
 import { Bindings } from "../types/types";
-import prismaClients from "../src/lib/prismaClients";
-import { Producto } from "../types/Product";
+import { getCatalog } from "../src/erp/sync";
+import {
+  hasTag,
+  managedInErp,
+  paginate,
+  sortProducts,
+  toCard,
+  toCategoryItem,
+  toFull,
+} from "../src/erp/queries";
+import { Product } from "../src/erp/types";
 
+/**
+ * Productos de la tienda. Salen de ERPNext (src/erp); crear, editar, cambiar
+ * precios y eliminar se hace allá, en el doctype Item.
+ */
 const newRouterProducts = new Hono<{ Bindings: Bindings }>();
 
-newRouterProducts.post("/create", async (c) => {
-  const body: Producto[] = await c.req.json();
-  const prisma = await prismaClients.fetch(c.env.DB);
+const readOnly = managedInErp("Item");
+newRouterProducts.post("/create", readOnly);
+newRouterProducts.patch("/:id/price", readOnly);
+newRouterProducts.patch("/edit/:id", readOnly);
+newRouterProducts.delete("/:id", readOnly);
 
-  try {
-    for (const producto of body) {
-      // const categoriaExistente = await prisma.categoria.findUnique({
-      //   where: { categoryId: producto.categoryId },
-      // });
-      const categoriaExistente = await prisma.categoria.findUnique({
-        where: { categoryId: producto.categoryId },
-      });
-      console.log(categoriaExistente);
-      if (!categoriaExistente) {
-        return c.json(
-          { error: `La categoría ${producto.categoryId} no existe` },
-          400
-        );
-      }
+/** Listados de tarjetas: ?page, ?limit, ?sortByUpdate y ?sortByCreated (asc | desc). */
+const cardList = (
+  query: (name: string) => string | undefined,
+  products: Product[],
+  defaultCreated?: "desc"
+) => {
+  const updated = query("sortByUpdate");
+  const created = query("sortByCreated") ?? (updated ? undefined : defaultCreated);
+  const sorted = sortProducts(products, [
+    { field: "updatedAt", direction: updated },
+    { field: "createdAt", direction: created },
+  ]);
+  const { items, hasNextPage } = paginate(sorted, query("page"), query("limit"), 5);
+  return { productos: items.map(toCard), hasNextPage };
+};
 
-      await prisma.producto.create({
-        data: {
-          title: producto.title,
-          categoryId: categoriaExistente.id,
-          identificador: producto.identificador,
-          description: producto.description,
-          price: producto.variants[0].price,
-          createdAt: new Date(),
-          docena: producto.docena,
-          cantidad: producto.cantidad,
-          topicTags: {
-            create: producto.topicTags?.map((tag) => ({ tag })) || [],
-          },
-          variants: {
-            create: producto.variants.map((variant) => ({
-              description: variant.description,
-              price: variant.price,
-              priceWithoutOff: variant.priceWithoutOff,
-              precioDocena: variant.precioDocena,
-              sizes_x: variant.sizes_x,
-              sizes_y: variant.sizes_y,
-              sizes_z: variant.sizes_z,
-              images: {
-                create: variant.images.map((img) => ({
-                  src: img.src,
-                  isVideo: img.isVideo,
-                  needContrast: img.needContrast,
-                })),
-              },
-              colors: {
-                create:
-                  variant.colors?.map((c) => ({
-                    name: c.name,
-                    color: c.color,
-                  })) || [],
-              },
-            })),
-          },
-        },
-      });
-    }
-
-    return c.json({ message: "Productos creados correctamente" }, 201);
-  } catch (err) {
-    console.error(err);
-    return c.json({ error: "Error al crear productos" }, 500);
-  }
-});
-////////////////////////
 newRouterProducts.get("/recomendados", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  // Query params
-  const sortByUpdate = c.req.query("sortByUpdate"); // "asc" | "desc"
-  const sortByCreated = c.req.query("sortByCreated"); // "asc" | "desc"
-  const page = parseInt(c.req.query("page") || "1");
-  const limit = parseInt(c.req.query("limit") || "5");
-
-  const skip = (page - 1) * limit;
-
-  // Armado dinámico del ordenamiento
-  const orderBy: any[] = [];
-
-  if (sortByUpdate === "asc" || sortByUpdate === "desc") {
-    orderBy.push({ updatedAt: sortByUpdate });
-  }
-
-  if (sortByCreated === "asc" || sortByCreated === "desc") {
-    orderBy.push({ createdAt: sortByCreated });
-  }
-
-  try {
-    const productos = await prisma.producto.findMany({
-      where: {
-        topicTags: {
-          some: {
-            tag: { in: ["recomendado", "recommended"] },
-          },
-        },
-      },
-      skip,
-      take: limit,
-      orderBy: orderBy.length > 0 ? orderBy : undefined,
-      include: {
-        topicTags: true,
-        variants: {
-          select: {
-            price: true,
-            priceWithoutOff: true,
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-              select: { src: true },
-            },
-          },
-        },
-      },
-    });
-
-    const total = await prisma.producto.count({
-      where: {
-        topicTags: {
-          some: {
-            tag: { in: ["recomendado", "recommended"] },
-          },
-        },
-      },
-    });
-
-    const hasNextPage = skip + productos.length < total;
-
-    return c.json({ productos, hasNextPage });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener productos recomendados" }, 500);
-  }
-});
-
-newRouterProducts.post("/similares", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  const limitCategories = parseInt(c.req.query("limitCategories") || "4");
-  const limitTags = parseInt(c.req.query("limitTags") || "4");
-
-  try {
-    // Obtener el producto del body
-    const body = await c.req.json();
-    const producto = body.producto || body;
-
-    if (!producto || !producto.id || !producto.categoryId) {
-      return c.json(
-        {
-          error:
-            "Producto inválido o faltan campos requeridos (id, categoryId)",
-        },
-        400
-      );
-    }
-
-    // Extraer los tags del producto
-    const tags = producto.topicTags?.map((t: any) => t.tag) || [];
-
-    console.log("Producto recibido:", producto.id);
-    console.log("CategoryId:", producto.categoryId);
-    console.log("Tags:", tags);
-
-    // 1. Productos de la misma categoría (excluyendo el producto actual)
-    const productosCategoria = await prisma.producto.findMany({
-      where: {
-        categoryId: producto.categoryId,
-        id: { not: producto.id },
-      },
-      include: {
-        topicTags: true,
-        variants: {
-          select: {
-            price: true,
-            priceWithoutOff: true,
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-              select: { src: true },
-            },
-          },
-        },
-      },
-    });
-
-    console.log(
-      "Productos por categoría encontrados:",
-      productosCategoria.length
-    );
-
-    // 2. Productos con tags similares (excluyendo el producto actual y los de la categoría)
-    const idsCategoria = productosCategoria.map((p) => p.id);
-
-    let productosTags: any[] = [];
-    if (tags.length > 0) {
-      productosTags = await prisma.producto.findMany({
-        where: {
-          topicTags: {
-            some: {
-              tag: { in: tags },
-            },
-          },
-          id: {
-            not: producto.id,
-            notIn: idsCategoria, // Excluir productos ya incluidos en fromCategories
-          },
-        },
-        include: {
-          topicTags: true,
-          variants: {
-            select: {
-              price: true,
-              priceWithoutOff: true,
-              images: {
-                take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-                select: { src: true },
-              },
-            },
-          },
-        },
-      });
-    }
-
-    console.log("Productos por tags encontrados:", productosTags.length);
-
-    // Función para aleatorizar y limitar
-    const shuffleAndLimit = (arr: any[], limit: number) => {
-      const shuffled = arr.sort(() => Math.random() - 0.5);
-      return shuffled.slice(0, limit);
-    };
-
-    return c.json({
-      fromCategories: shuffleAndLimit(productosCategoria, limitCategories),
-      fromTags: shuffleAndLimit(productosTags, limitTags),
-    });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener productos similares" }, 500);
-  }
+  const { products } = await getCatalog(c.env);
+  const list = products.filter((p) => hasTag(p, ["recomendado", "recommended"]));
+  return c.json(cardList((q) => c.req.query(q), list));
 });
 
 newRouterProducts.get("/nuevos", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  // Query params
-  const sortByUpdate = c.req.query("sortByUpdate"); // "asc" | "desc"
-  const sortByCreated = c.req.query("sortByCreated"); // "asc" | "desc"
-  const page = parseInt(c.req.query("page") || "1");
-  const limit = parseInt(c.req.query("limit") || "5");
-
-  const skip = (page - 1) * limit;
-
-  // Armado dinámico del ordenamiento
-  const orderBy: any[] = [];
-
-  if (sortByUpdate === "asc" || sortByUpdate === "desc") {
-    orderBy.push({ updatedAt: sortByUpdate });
-  }
-
-  if (sortByCreated === "asc" || sortByCreated === "desc") {
-    orderBy.push({ createdAt: sortByCreated });
-  }
-
-  try {
-    const productos = await prisma.producto.findMany({
-      where: {
-        topicTags: {
-          some: {
-            tag: { in: ["nuevo", "new"] },
-          },
-        },
-      },
-      skip,
-      take: limit,
-      orderBy: orderBy.length > 0 ? orderBy : undefined,
-      include: {
-        topicTags: true,
-        variants: {
-          select: {
-            price: true,
-            priceWithoutOff: true,
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-              select: { src: true },
-            },
-          },
-        },
-      },
-    });
-
-    const total = await prisma.producto.count({
-      where: {
-        topicTags: {
-          some: {
-            tag: { in: ["nuevo", "new"] },
-          },
-        },
-      },
-    });
-
-    const hasNextPage = skip + productos.length < total;
-
-    return c.json({ productos, hasNextPage });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener productos nuevos" }, 500);
-  }
+  const { products } = await getCatalog(c.env);
+  const list = products.filter((p) => hasTag(p, ["nuevo", "new"]));
+  return c.json(cardList((q) => c.req.query(q), list));
 });
 
 newRouterProducts.get("/recientes", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
+  const { products } = await getCatalog(c.env);
+  return c.json(cardList((q) => c.req.query(q), products, "desc"));
+});
 
-  // Query params
-  const sortByUpdate = c.req.query("sortByUpdate"); // "asc" | "desc"
-  const sortByCreated = c.req.query("sortByCreated"); // "asc" | "desc"
-  const page = parseInt(c.req.query("page") || "1");
-  const limit = parseInt(c.req.query("limit") || "5");
-
-  const skip = (page - 1) * limit;
-
-  // Armado dinámico del ordenamiento
-  const orderBy: any[] = [];
-
-  if (sortByUpdate === "asc" || sortByUpdate === "desc") {
-    orderBy.push({ updatedAt: sortByUpdate });
+newRouterProducts.post("/similares", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  const producto = body?.producto || body;
+  if (!producto?.id || !producto?.categoryId) {
+    return c.json(
+      { error: "Producto inválido o faltan campos requeridos (id, categoryId)" },
+      400
+    );
   }
+  const limitOf = (name: string) => {
+    const n = parseInt(c.req.query(name) || "4", 10);
+    return n >= 0 ? n : 4;
+  };
+  const tags: string[] = Array.isArray(producto.topicTags)
+    ? producto.topicTags.map((t: any) => t?.tag).filter((t: unknown) => typeof t === "string" && t)
+    : [];
 
-  if (sortByCreated === "asc" || sortByCreated === "desc") {
-    orderBy.push({ createdAt: sortByCreated });
-  }
+  const catalog = await getCatalog(c.env);
+  const others = catalog.products.filter((p) => p.id !== producto.id);
+  const sameCategory = others.filter((p) => p.categoryId === producto.categoryId);
+  const sameTags = tags.length
+    ? others.filter((p) => p.categoryId !== producto.categoryId && hasTag(p, tags))
+    : [];
 
-  // Si no se especifica ordenamiento, ordenar por fecha de creación descendente por defecto
-  if (orderBy.length === 0) {
-    orderBy.push({ createdAt: "desc" });
-  }
-
-  try {
-    const productos = await prisma.producto.findMany({
-      skip,
-      take: limit,
-      orderBy,
-      include: {
-        topicTags: true,
-        variants: {
-          select: {
-            price: true,
-            priceWithoutOff: true,
-            images: {
-              take: 3, // recorte (main.png) + 2 fotos: la tarjeta usa la 2ª foto en el hover
-              select: { src: true },
-            },
-          },
-        },
-      },
-    });
-
-    const total = await prisma.producto.count();
-
-    const hasNextPage = skip + productos.length < total;
-
-    return c.json({ productos, hasNextPage });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener productos recientes" }, 500);
-  }
+  const pick = (list: Product[], limit: number) => {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, limit).map(toCard);
+  };
+  return c.json({
+    fromCategories: pick(sameCategory, limitOf("limitCategories")),
+    fromTags: pick(sameTags, limitOf("limitTags")),
+  });
 });
 
 newRouterProducts.get("/preview", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  const page = Number(c.req.query("page") || "1");
-  const limit = Number(c.req.query("limit") || "10");
+  const { products } = await getCatalog(c.env);
   const all = c.req.query("all") === "true";
-  const skip = (page - 1) * limit;
+  const { items, page, limit } = paginate(products, c.req.query("page"), c.req.query("limit"), 10);
+  const list = all ? products : items;
 
-  const productos = await prisma.producto.findMany({
-    skip: all ? undefined : skip,
-    take: all ? undefined : limit,
-    select: {
-      id: true,
-      title: true,
-      description: all ? true : false,
-      identificador: true,
-      inStock: true,
-      categoryId: true,
-      variants: {
-        take: all ? undefined : 1,
-        select: {
-          sizes_x: all ? true : false,
-          sizes_y: all ? true : false,
-          sizes_z: all ? true : false,
-          colors: all ? true : false,
-          price: true,
-          priceWithoutOff: true,
-          images: {
-            skip: 1,
-            take: all ? undefined : 1,
-            select: {
-              src: true,
-            },
-          },
-        },
-      },
-    },
-  });
+  const productos = list.map((p) => ({
+    id: p.id,
+    title: p.title,
+    ...(all ? { description: p.description } : {}),
+    identificador: p.identificador,
+    inStock: p.inStock,
+    categoryId: p.categoryId,
+    variants: (all ? p.variants : p.variants.slice(0, 1)).map((v) => ({
+      ...(all
+        ? {
+            description: v.description,
+            sizes_x: v.sizes_x,
+            sizes_y: v.sizes_y,
+            sizes_z: v.sizes_z,
+            colors: v.colors,
+          }
+        : {}),
+      price: v.price,
+      priceWithoutOff: v.priceWithoutOff,
+      images: (all ? v.images : v.images.slice(0, 1)).map(({ src }) => ({ src })),
+    })),
+  }));
 
   return c.json({
     page: all ? 1 : page,
@@ -419,312 +131,50 @@ newRouterProducts.get("/preview", async (c) => {
     productos,
   });
 });
-// newRouterProducts.get("/custom/:id", async (c) => {
-//   const prisma = await prismaClients.fetch(c.env.DB);
-//   const id = c.req.param("id");
-
-//   const producto = await prisma.producto.findUnique({
-//     where: { id },
-//     include: {
-//       topicTags: true,
-//       variants: {
-//         include: {
-//           images: true,
-//           colors: true,
-//         },
-//       },
-//     },
-//   });
-
-//   if (!producto) {
-//     return c.json({ error: "Producto no encontrado" }, 404);
-//   }
-
-//   return c.json({ producto });
-// });
 
 newRouterProducts.get("/:categoryId", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-  const categoryId = c.req.param("categoryId");
-
-  // Parámetros de paginación por query, con valores por defecto
-  const page = parseInt(c.req.query("page") || "1");
-  const pageSize = parseInt(c.req.query("pageSize") || "10");
-
-  const skip = (page - 1) * pageSize;
-
-  const productos = await prisma.producto.findMany({
-    where: { categoryId },
-    skip,
-    take: pageSize,
-    include: {
-      variants: {
-        take: 1,
-        select: {
-          price: true,
-          priceWithoutOff: true,
-          images: {
-            take: 0,
-            select: { src: true },
-          },
-        },
-      },
-      topicTags: true,
-    },
-  });
-
-  // Total de productos para la paginación
-  const total = await prisma.producto.count({
-    where: { categoryId },
-  });
-
+  const { byCategory } = await getCatalog(c.env);
+  const { items, page, limit, total, totalPages } = paginate(
+    byCategory.get(c.req.param("categoryId")) ?? [],
+    c.req.query("page"),
+    c.req.query("pageSize"),
+    10
+  );
   return c.json({
-    productos,
+    productos: items.map((p) => ({
+      ...toCategoryItem(p),
+      topicTags: p.topicTags,
+      variants: p.variants
+        .slice(0, 1)
+        .map((v) => ({ price: v.price, priceWithoutOff: v.priceWithoutOff, images: [] })),
+    })),
     page,
-    pageSize,
+    pageSize: limit,
     total,
-    totalPages: Math.ceil(total / pageSize),
+    totalPages,
   });
 });
 
-newRouterProducts.patch("/:id/price", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-  const id = c.req.param("id");
-  const { price, priceNoOff } = await c.req.json();
+/** Ficha por id o por código (item_code): /custom/:id y /custom/old/:id. */
+for (const path of ["/custom/:id", "/custom/old/:id"]) {
+  newRouterProducts.get(path, async (c) => {
+    const { byId } = await getCatalog(c.env);
+    const producto = byId.get(c.req.param("id") ?? "");
+    const skip = Math.max(0, Number(c.req.query("variantSkip")) || 0);
+    return c.json({ producto: producto ? toFull(producto, skip) : null });
+  });
+}
 
-  if (typeof price !== "number" && typeof priceNoOff !== "number") {
-    return c.json({ error: "Precio inválido" }, 400);
-  }
-
-  try {
-    const producto = await prisma.producto.findUnique({
-      where: { id },
-      include: {
-        variants: {
-          take: 1,
-          select: { id: true },
-        },
-      },
-    });
-
-    if (!producto || producto.variants.length === 0) {
-      return c.json({ error: "Producto o variante no encontrada" }, 404);
-    }
-
-    const variantId = producto.variants[0].id;
-
-    await prisma.variants_producto.update({
-      where: { id: variantId },
-      data: { price, priceWithoutOff: priceNoOff },
-    });
-
-    return c.json({ message: "Precio actualizado correctamente" });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al actualizar el precio" }, 500);
-  }
-});
-
-newRouterProducts.patch("/edit/:id", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-  const id = c.req.param("id");
-  const body: Partial<Producto> = await c.req.json();
-
-  try {
-    const existing = await prisma.producto.findUnique({ where: { id } });
-    if (!existing) {
-      return c.json({ error: "Producto no encontrado" }, 404);
-    }
-
-    const updated = await prisma.producto.update({
-      where: { id },
-      data: {
-        title: body.title,
-        description: body.description,
-        updatedAt: new Date(),
-        cantidad: body.cantidad,
-        docena: body.docena,
-        identificador: body.identificador,
-        inStock: body.inStock,
-        topicTags: {
-          deleteMany: {},
-          create:
-            body.topicTags?.map((tag) => ({
-              tag: tag.tag,
-            })) || [],
-        },
-        variants: {
-          deleteMany: {},
-          create:
-            body.variants?.map((variant) => ({
-              description: variant.description,
-              price: variant.price,
-              priceWithoutOff: variant.priceWithoutOff,
-              precioDocena: variant.precioDocena,
-              sizes_x: variant.sizes_x,
-              sizes_y: variant.sizes_y,
-              sizes_z: variant.sizes_z,
-              images: {
-                create: variant.images.map((img) => ({
-                  src: img.src,
-                  isVideo: img.isVideo,
-                  needContrast: img.needContrast,
-                })),
-              },
-              colors: {
-                create:
-                  variant.colors?.map((c) => ({
-                    name: c.name,
-                    color: c.color,
-                  })) || [],
-              },
-            })) || [],
-        },
-      },
-    });
-
-    return c.json({ message: "Producto actualizado", updated });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al actualizar producto" }, 500);
-  }
-});
-
-newRouterProducts.get("/custom/:id", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-  const id = c.req.param("id");
-  const skipVariant: number = Number(c.req.query("variantSkip")) ?? 0;
-  // if (!skipVariant) return c.json({ error: "Error en parametro skip" }, 500);
-  try {
-    const producto = await prisma.producto.findUnique({
-      where: { id },
-      include: {
-        topicTags: true,
-        variants: {
-          include: {
-            images: {
-              skip: skipVariant ?? 0,
-            },
-            colors: true,
-          },
-        },
-      },
-    });
-    console.log("first");
-    return c.json({ producto });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener el producto" }, 500);
-  }
-});
-newRouterProducts.get("/custom/old/:id", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-  const id = c.req.param("id");
-  const skipVariant: number = Number(c.req.query("variantSkip")) ?? 0;
-  // if (!skipVariant) return c.json({ error: "Error en parametro skip" }, 500);
-  try {
-    const producto = await prisma.producto.findUnique({
-      where: { identificador: id },
-      include: {
-        topicTags: true,
-        variants: {
-          include: {
-            images: {
-              skip: skipVariant ?? 0,
-            },
-          },
-        },
-      },
-    });
-
-    return c.json({ producto });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener el producto" }, 500);
-  }
-});
 newRouterProducts.get("/all/names", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  try {
-    const productos = await prisma.producto.findMany({
-      select: {
-        id: true,
-        title: true,
-        topicTags: true,
-      },
-    });
-
-    return c.json({ productos }); // Devuelve un array con { id, title }
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al obtener los productos" }, 500);
-  }
+  const { products } = await getCatalog(c.env);
+  return c.json({
+    productos: products.map(({ id, title, topicTags }) => ({ id, title, topicTags })),
+  });
 });
+
 newRouterProducts.get("/all/length", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-
-  try {
-    const total = await prisma.producto.count();
-
-    return c.json({ length: total }); // Devuelve algo como { length: 123 }
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al contar los productos" }, 500);
-  }
-});
-
-newRouterProducts.delete("/:id", async (c) => {
-  const prisma = await prismaClients.fetch(c.env.DB);
-  const id = c.req.param("id");
-
-  try {
-    // Verificar si el producto existe
-    const producto = await prisma.producto.findUnique({
-      where: { id },
-      include: {
-        variants: {
-          include: {
-            images: true,
-            colors: true,
-          },
-        },
-        topicTags: true,
-      },
-    });
-
-    if (!producto) {
-      return c.json({ error: "Producto no encontrado" }, 404);
-    }
-
-    // Eliminar relaciones dependientes
-    await prisma.topicTag.deleteMany({
-      where: { productoId: id },
-    });
-
-    for (const variant of producto.variants) {
-      await prisma.imagenes.deleteMany({
-        where: { variantId: variant.id },
-      });
-      await prisma.imagenes.deleteMany({
-        where: { variantId: variant.id },
-      });
-    }
-
-    await prisma.variants_producto.deleteMany({
-      where: { productoId: id },
-    });
-
-    // Eliminar el producto
-    await prisma.producto.delete({
-      where: { id },
-    });
-
-    return c.json({ message: "Producto eliminado correctamente" });
-  } catch (error) {
-    console.error(error);
-    return c.json({ error: "Error al eliminar el producto" }, 500);
-  }
+  const { products } = await getCatalog(c.env);
+  return c.json({ length: products.length });
 });
 
 export default newRouterProducts;

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { Bindings } from "../types/types";
 import prismaClients from "../src/lib/prismaClients";
 import { requireAdmin } from "../src/lib/adminAuth";
+import { getCatalog } from "../src/erp/sync";
 import {
   LeadItem,
   destinosDeLead,
@@ -534,17 +535,10 @@ leadsRouter.post("/", async (c) => {
       adjuntos.push({ key, name: nombreSeguro(f.name), size: f.size, type: EXTENSIONES[ext] });
     }
 
-    // El título y el enlace salen de la base de datos (no del cliente) cuando
+    // El título y el enlace salen del catálogo (no del cliente) cuando
     // el producto existe: el correo no puede llevar enlaces arbitrarios.
     const { items: rawItems, ...contact } = parsed.data;
-    const ids = [...new Set(rawItems.map((i) => i.productoId).filter(Boolean))] as string[];
-    const known = ids.length
-      ? await prisma.producto.findMany({
-          where: { id: { in: ids } },
-          select: { id: true, title: true, identificador: true },
-        })
-      : [];
-    const byId = new Map(known.map((p) => [p.id, p]));
+    const { byId } = await getCatalog(c.env);
     const items: LeadItem[] = rawItems.map((it) => {
       const p = it.productoId ? byId.get(it.productoId) : undefined;
       return {

@@ -34,7 +34,7 @@ export async function createArticle(
   if (!input.slug || !input.title) {
     return { ok: false, status: 400, message: "Faltan al menos el slug y el título (title)." };
   }
-  const report = await validateArticle(env.DB, input, { apiOrigin: opts.origin });
+  const report = await validateArticle(env, input, { apiOrigin: opts.origin });
   const duplicate = report.errors.find((e) => e.startsWith("Ya existe un artículo"));
   if (duplicate) return { ok: false, status: 409, message: duplicate, report };
   const id = await store.insertArticle(env.DB, input, { wordCount: report.wordCount, createdBy: opts.createdBy });
@@ -51,7 +51,7 @@ export async function updateArticle(
   const current = await store.getArticle(env.DB, id);
   if (!current) return { ok: false, status: 404, message: "Artículo no encontrado." };
   const input = normalize(raw, current);
-  const report = await validateArticle(env.DB, input, { apiOrigin: opts.origin, articleId: current.id });
+  const report = await validateArticle(env, input, { apiOrigin: opts.origin, articleId: current.id });
   const duplicate = report.errors.find((e) => e.startsWith("Ya existe un artículo"));
   if (duplicate) return { ok: false, status: 409, message: duplicate, report };
   if (!input.slug || !input.title) return { ok: false, status: 400, message: "El slug y el título no pueden quedar vacíos." };
@@ -72,7 +72,7 @@ export async function updateArticle(
 export async function checkArticle(env: Bindings, id: string, opts: { origin: string }): Promise<Result> {
   const article = await store.getArticle(env.DB, id);
   if (!article) return { ok: false, status: 404, message: "Artículo no encontrado." };
-  const report = await validateArticle(env.DB, normalize({}, article), { apiOrigin: opts.origin, articleId: article.id });
+  const report = await validateArticle(env, normalize({}, article), { apiOrigin: opts.origin, articleId: article.id });
   return { ok: true, status: 200, article, report };
 }
 

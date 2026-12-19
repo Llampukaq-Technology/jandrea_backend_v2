@@ -6,6 +6,7 @@
  * Las reglas salen de la guía de redacción (src/mcp/guide.ts): fotos del banco de
  * la tienda (las referenciales, con su pie), sin precios, enlaces internos que existan, FAQ, etc.
  */
+import { Bindings } from "../../types/types";
 import * as md from "./markdown";
 import { isStockPhotoUrl } from "./stock";
 import { AI_CAPTION, isAiReferenceUrl } from "./llampukaq";
@@ -67,7 +68,7 @@ export const STATIC_PAGES = [
  * subir_imagen_llampukaq (src/blog/llampukaq.ts), nunca enlaces directos a otros sitios.
  */
 export function allowedImageHosts(apiOrigin: string) {
-  const hosts = new Set(["jandrea.art", "store.jandrea.art", "api.jandrea.art", "jandrea-backend.llampukaq.workers.dev"]);
+  const hosts = new Set(["jandrea.art", "store.jandrea.art", "api.jandrea.art", "jandrea-backend.llampukaq.workers.dev", "archivos.llampukaq.com"]);
   try {
     hosts.add(new URL(apiOrigin).host);
   } catch {}
@@ -148,10 +149,11 @@ function checkLength(label: string, value: string, min: number, max: number, err
 const RESERVED_SLUGS = new Set(["vista-previa", "page", "categoria", "index"]);
 
 export async function validateArticle(
-  db: D1Database,
+  env: Bindings,
   a: ArticleInput,
   opts: { apiOrigin: string; articleId?: string; catalog?: CatalogProduct[] }
 ): Promise<Report> {
+  const db = env.DB;
   const errors: string[] = [];
   const warnings: string[] = [];
   const hosts = allowedImageHosts(opts.apiOrigin);
@@ -255,9 +257,9 @@ export async function validateArticle(
     warnings.push(`${aiPhotos} de las ${allPhotos.length} fotos son imágenes referenciales generadas con IA: más de la mitad. Usa más fotos reales si las hay.`);
 
   // Enlaces
-  const catalog = opts.catalog ?? (await catalogProducts(db));
+  const catalog = opts.catalog ?? (await catalogProducts(env));
   const productSlugs = new Set(catalog.map((p) => p.slug));
-  const categorySlugs = new Set((await catalogCategories(db)).map((c) => c.slug));
+  const categorySlugs = new Set((await catalogCategories(env)).map((c) => c.slug));
   const articleSlugs = new Set(
     (await db.prepare(`SELECT "slug" FROM "Article"`).all<{ slug: string }>()).results.map((r) => r.slug)
   );

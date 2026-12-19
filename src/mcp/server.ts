@@ -292,7 +292,7 @@ async function searchProducts(t: ToolContext, args: Json): Promise<ToolResult> {
   const q = fold(String(args.consulta || "")).split(/\s+/).filter((w) => w.length > 1);
   const cat = String(args.categoria || "").trim();
   const limit = Math.min(Math.max(Number(args.limite) || 12, 1), 40);
-  const all = await store.catalogProducts(t.env.DB);
+  const all = await store.catalogProducts(t.env);
   const scored = all
     .filter((p) => !cat || p.categorySlug === cat)
     .map((p) => {
@@ -304,7 +304,7 @@ async function searchProducts(t: ToolContext, args: Json): Promise<ToolResult> {
     .filter((x) => !q.length || x.score > 0)
     .sort((a, b) => b.score - a.score || a.p.title.localeCompare(b.p.title))
     .slice(0, limit);
-  const photos = await store.productPhotos(t.env.DB, scored.map((x) => x.p.id));
+  const photos = await store.productPhotos(t.env, scored.map((x) => x.p.id));
   const items = scored.map(({ p }) => ({
     titulo: p.title,
     slug: p.slug,
@@ -314,7 +314,7 @@ async function searchProducts(t: ToolContext, args: Json): Promise<ToolResult> {
     fotos: (photos.get(p.id) || []).slice(0, 4),
   }));
   if (!items.length) {
-    const cats = await store.catalogCategories(t.env.DB);
+    const cats = await store.catalogCategories(t.env);
     return text(`Sin resultados. Categorías disponibles: ${cats.map((c) => c.slug).join(", ")}`);
   }
   return text(JSON.stringify({ total: items.length, productos: items }, null, 1));
@@ -492,7 +492,7 @@ async function callTool(name: string, args: Json, t: ToolContext): Promise<ToolR
     case "leer_guia": {
       const [articles, cats] = await Promise.all([
         store.listArticles(db, { publishedOnly: false }),
-        store.catalogCategories(db),
+        store.catalogCategories(t.env),
       ]);
       const list = articles.length ? articles.map((a) => `- ${articleLine(a, t)}`).join("\n") : "- (todavía no hay artículos)";
       return text(
