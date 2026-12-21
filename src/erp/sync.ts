@@ -9,6 +9,7 @@
 import { Bindings } from "../../types/types";
 import { triggerDeploy } from "../blog/service";
 import { empresa, erpOrigin, readErp } from "./client";
+import { trackOldSlugs } from "./redirects";
 import { SNAPSHOT_VERSION, catalogSlug, transform } from "./transform";
 import { Product, Snapshot, WebCatalog } from "./types";
 
@@ -58,6 +59,7 @@ function index(snapshot: Snapshot): Catalog {
 /** Catálogo vigente. La primera vez (sin copia en R2) lo trae de ERPNext. */
 export async function getCatalog(env: Bindings): Promise<Catalog> {
   if (memory && Date.now() - memory.at < MEMORY_MS) return memory.catalog;
+  let outdated: Snapshot | null = null;
   try {
     const object = await env.MY_BUCKET.get(
       SNAPSHOT_KEY,
@@ -69,6 +71,7 @@ export async function getCatalog(env: Bindings): Promise<Catalog> {
         memory = { at: Date.now(), etag: object.etag, catalog: index(snapshot) };
         return memory.catalog;
       }
+      outdated = snapshot; // formato anterior: se rehace sin perder las direcciones antiguas
     } else if (object && memory) {
       memory.at = Date.now(); // sin cambios
       return memory.catalog;
@@ -78,7 +81,7 @@ export async function getCatalog(env: Bindings): Promise<Catalog> {
     console.error("[erp] no se pudo leer la copia de R2, se usa la de memoria", err);
     return memory.catalog;
   }
-  const { snapshot } = await refresh(env, null);
+  const { snapshot } = await refresh(env, outdated);
   return index(snapshot);
 }
 
@@ -198,7 +201,11 @@ async function refresh(env: Bindings, previous: Snapshot | null, force = false) 
         (draft.products.length ? " (usa ?force=1 si es correcto)" : "")
     );
   }
-  const snapshot: Snapshot = { ...draft, hash: await contentHash(draft) };
+  const snapshot: Snapshot = {
+    ...draft,
+    hash: await contentHash(draft),
+    oldSlugs: trackOldSlugs(previous, draft.products),
+  };
   await writeJson(env, SNAPSHOT_KEY, snapshot);
   memory = null;
   return { snapshot };

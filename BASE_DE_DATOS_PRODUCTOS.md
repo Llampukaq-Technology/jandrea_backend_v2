@@ -59,6 +59,13 @@ ERPNext ──(cron diario o webhook)──▶ Worker ──▶ copia en R2 ─�
 - Si cambió algo del HTML estático (productos, categorías o catálogos), se pide un build del
   sitio con `PAGES_DEPLOY_HOOK_URL`. Los banners no lo necesitan: se cargan en el navegador.
 
+### Cambiar el nombre de un producto
+
+La dirección sale del título: si se cambia, cambia `/producto/<nombre>`. Cada sincronización
+anota la dirección anterior (`oldSlugs` en la copia) y la ofrece en `GET /products/redirects`;
+el build del sitio la publica como redirección 301 a la actual. Si el producto se retira, la
+redirección lleva a su categoría. El sitemap también se regenera en cada build.
+
 ### Qué campo alimenta qué
 
 | En la tienda | En ERPNext |

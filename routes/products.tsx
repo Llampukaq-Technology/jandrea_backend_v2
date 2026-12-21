@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { Bindings } from "../types/types";
+import { productRedirects } from "../src/erp/redirects";
 import { getCatalog } from "../src/erp/sync";
 import {
   hasTag,
@@ -131,6 +132,11 @@ newRouterProducts.get("/preview", async (c) => {
     productos,
   });
 });
+
+/** Direcciones antiguas de productos → la actual. Las publica el build del sitio. */
+newRouterProducts.get("/redirects", async (c) =>
+  c.json({ redirects: productRedirects(await getCatalog(c.env)) })
+);
 
 newRouterProducts.get("/:categoryId", async (c) => {
   const { byCategory } = await getCatalog(c.env);

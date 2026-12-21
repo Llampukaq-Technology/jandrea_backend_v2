@@ -9,6 +9,7 @@
  */
 import products from "./productos.json";
 import categories from "./categorias.json";
+import type { OldSlugs } from "../types";
 
 export interface LegacyProduct {
   id: string;
@@ -26,6 +27,18 @@ export const legacyProducts = new Map<string, LegacyProduct>(
 );
 
 export const legacyCategories = categories;
+
+/**
+ * Direcciones /producto/<slug> que dejaron de existir antes de que la
+ * sincronización llevara la cuenta (20-dic-2026). Las demás se anotan solas.
+ */
+export const legacySlugs: OldSlugs = {
+  nombres: { id: "nmre1", categoryId: "cme28frn40008q60mtudos7jg" },
+  "letrero-de-nombre-personalizado-para-puerta-infantil": { id: "nmre1", categoryId: "cme28frn40008q60mtudos7jg" },
+  "cajas-de-navidenas": { id: "cna001", categoryId: "cme28fs07000dq60m3sijvpy2" },
+  "souvenir-de-quinceanera": { id: "sou001", categoryId: "cme28fr9c0003q60mucebslg9" },
+  "creacion-de-ceramicas-personalizadas": { id: "", categoryId: "cme28fs5l000fq60mds49lkmr" },
+};
 
 /**
  * Los productos se cargaron en ERPNext el 19-dic-2026 hasta las 11:42 (Quito).

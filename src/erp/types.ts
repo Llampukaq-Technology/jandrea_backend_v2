@@ -109,7 +109,12 @@ export interface Snapshot {
   banners: WebBanner[];
   catalogs: WebCatalog[];
   warnings: string[];
+  /** Direcciones que dejaron de existir (src/erp/redirects.ts). */
+  oldSlugs?: OldSlugs;
 }
+
+/** slug antiguo → producto que lo usaba y su categoría. */
+export type OldSlugs = Record<string, { id: string; categoryId: string }>;
 
 // ─── Filas crudas de ERPNext ─────────────────────────────────────────────────
 
