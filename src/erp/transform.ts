@@ -206,12 +206,23 @@ function buildProducts(data: ErpData, categories: Category[], opts: TransformOpt
     const read = options.map((o) => readAttributes(attributes.get(o.name) ?? [], opts.empresa));
     const colorCount = new Map<string | null, number>();
     for (const a of read) colorCount.set(a.color, (colorCount.get(a.color) ?? 0) + 1);
+    const others = read.map((a) => a.other.join(" · "));
+    const sizes = read.map(sizeText);
+    const varies = (values: unknown[]) => new Set(values).size > 1;
 
     const variants: ProductVariant[] = options.map((o, i) => {
       const a = read[i];
-      // El color ya identifica la opción; el texto solo hace falta si se repite.
+      // Nombre de la opción. Si el color no se repite, la opción es su color (la
+      // web lo muestra con su círculo) más el diseño si cambia. Si se repite, solo
+      // lo que la distingue de las demás: "Momia", "10 × 15 cm"…
       const ambiguous = options.length > 1 && colorCount.get(a.color)! > 1;
-      const label = ambiguous ? [a.color, sizeText(a), ...a.other] : a.other;
+      const distinct = [
+        varies(others) ? others[i] : "",
+        ambiguous && varies(sizes) ? sizes[i] : "",
+        ambiguous && varies(read.map((r) => r.color)) ? a.color : "",
+      ].filter(Boolean);
+      const label =
+        options.length < 2 ? a.other : distinct.length || !ambiguous ? distinct : [a.color, sizes[i], ...a.other];
       let images = imagesOf(o, files.get(o.name) ?? [], opts.fileUrl);
       if (!images.length && o !== item && i === 0) {
         images = imagesOf(item, files.get(item.name) ?? [], opts.fileUrl);
