@@ -107,3 +107,16 @@ test("la foto de la categoría solo viene del Item Group", () => {
   assert.equal(run([item("x1")], []).categories[0].foto, null);
   assert.equal(run([item("x1")], [], "https://example.com/g.jpg").categories[0].foto, "https://example.com/g.jpg");
 });
+
+test("por0016: Ideal para guarda todas las filas repetidas, en orden", () => {
+  const { products } = run(
+    [item("por0016")],
+    rows("por0016", [
+      ["Ideal para", "Oficina", 10],
+      ["Tipo de producto", "Porta celular", 8],
+      ["Ideal para", "Papá", 9],
+    ])
+  );
+  assert.equal(products[0].tipo, "Porta celular");
+  assert.deepEqual(products[0].idealPara, ["Papá", "Oficina"]);
+});

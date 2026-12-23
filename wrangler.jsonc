@@ -29,8 +29,9 @@
     "ERP_EMPRESA": "Jandrea",
     "ERP_PRICE_LIST": "B2C"
   },
-  // Sincronización diaria con ERPNext: 04:00 en Ecuador (los cron van en UTC).
-  "triggers": { "crons": ["0 9 * * *"] },
+  // ERPNext: cada minuto se mira si algo cambió; a las 04:00 de Ecuador
+  // (los cron van en UTC) se trae todo. Ver scheduled en src/index.ts.
+  "triggers": { "crons": ["* * * * *", "0 9 * * *"] },
   // Sesiones OAuth del conector de Claude para el blog (src/mcp, src/index.ts).
   "kv_namespaces": [
     {

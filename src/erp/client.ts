@@ -41,7 +41,8 @@ async function getList<T>(
   env: Bindings,
   doctype: string,
   fields: string[],
-  filters: Filters
+  filters: Filters,
+  page: { limit_page_length: number; order_by?: string } = { limit_page_length: 0 }
 ): Promise<T[]> {
   if (!env.ERP_ENDPOINT || !env.ERP_KEY) throw new ErpError("Faltan ERP_ENDPOINT o ERP_KEY");
   const key = env.ERP_KEY.trim();
@@ -57,7 +58,7 @@ async function getList<T>(
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ doctype, fields, filters, limit_page_length: 0 }),
+        body: JSON.stringify({ doctype, fields, filters, ...page }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -74,6 +75,31 @@ async function getList<T>(
     if (res.status < 500 && res.status !== 429) break;
   }
   throw new ErpError(`ERPNext no respondió bien al leer ${doctype}: ${last}`);
+}
+
+/**
+ * Marca de la última modificación de lo que usa la tienda: cinco consultas de una
+ * fila. Guardar un Item la cambia, también si solo cambian sus atributos. Un
+ * borrado no deja marca: lo recoge la sincronización completa diaria.
+ */
+export async function erpStamp(env: Bindings): Promise<string> {
+  const own = { custom_empresa: empresa(env) };
+  const sources: [string, Filters][] = [
+    ["Item", own], // sin filtrar por visible: ocultar un producto también cuenta
+    ["Item Group", own],
+    ["Web Banner", own],
+    ["Web Catalog", own],
+    ["Item Price", { price_list: env.ERP_PRICE_LIST || "B2C" }],
+  ];
+  const last = await Promise.all(
+    sources.map(([doctype, filters]) =>
+      getList<{ modified: string }>(env, doctype, ["modified"], filters, {
+        limit_page_length: 1,
+        order_by: "modified desc",
+      })
+    )
+  );
+  return last.map((rows) => rows[0]?.modified ?? "").join("|");
 }
 
 /** Todo lo que la tienda necesita de la empresa configurada. */

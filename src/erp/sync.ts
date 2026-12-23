@@ -3,12 +3,13 @@
  *
  * La API nunca consulta ERPNext al atender una visita: responde desde la copia.
  * Así la tienda sigue en pie aunque ERPNext esté caído o lento. La copia se
- * renueva con el cron diario (wrangler.jsonc → triggers) y con
+ * renueva con el cron de cada minuto si algo cambió, con el diario completo
+ * (wrangler.jsonc → triggers) y con
  * POST /deployment_webhook (routes/deploymentWebhook.tsx).
  */
 import { Bindings } from "../../types/types";
 import { triggerDeploy } from "../blog/service";
-import { empresa, erpOrigin, readErp } from "./client";
+import { empresa, erpOrigin, erpStamp, readErp } from "./client";
 import { trackOldSlugs } from "./redirects";
 import { SNAPSHOT_VERSION, catalogSlug, transform } from "./transform";
 import { Product, Snapshot, WebCatalog } from "./types";
@@ -29,6 +30,8 @@ export interface SyncStatus {
   error?: string;
   /** Huella del último contenido para el que se pidió un build del sitio. */
   deployedHash?: string;
+  /** Última modificación en ERPNext incluida en la copia (erpStamp). */
+  stamp?: string;
 }
 
 // ─── Lectura ─────────────────────────────────────────────────────────────────
@@ -236,6 +239,8 @@ export async function syncFromErp(
     readStatus(env),
   ]);
   try {
+    // Antes de leer: lo que se guarde durante la lectura lo recoge la siguiente.
+    const stamp = await erpStamp(env);
     const { snapshot } = await refresh(env, previous, force);
     const pending = snapshot.hash !== last?.deployedHash;
     const deploy = pending ? await triggerDeploy(env, `erp: ${reason}`) : null;
@@ -255,6 +260,7 @@ export async function syncFromErp(
       },
       warnings: snapshot.warnings,
       deployedHash: !deploy || deploy.triggered ? snapshot.hash : last?.deployedHash,
+      stamp,
     };
     await writeJson(env, STATUS_KEY, status);
     console.log("[erp] sincronizado", reason, JSON.stringify(status.counts), status.deploy);
@@ -262,7 +268,7 @@ export async function syncFromErp(
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     console.error("[erp] falló la sincronización", reason, error);
-    await writeJson(env, STATUS_KEY, { ok: false, at, reason, error, deployedHash: last?.deployedHash }).catch(() => {});
+    await writeJson(env, STATUS_KEY, { ok: false, at, reason, error, deployedHash: last?.deployedHash, stamp: last?.stamp }).catch(() => {});
     throw err;
   }
 }
@@ -271,3 +277,16 @@ export async function syncFromErp(
 
 export const isLive = (x: { isActive: boolean; startsAt: string | null; endsAt: string | null }, now: string) =>
   x.isActive && (!x.startsAt || x.startsAt <= now) && (!x.endsAt || x.endsAt > now);
+
+/**
+ * Cron de cada minuto: sincroniza solo si algo se guardó en ERPNext desde la
+ * última vez, si aquella falló o si la copia es de un formato anterior.
+ */
+export async function syncIfChanged(env: Bindings): Promise<SyncStatus | null> {
+  const last = await readStatus(env);
+  if (last?.ok && last.stamp && last.stamp === (await erpStamp(env))) {
+    const { version } = await getCatalog(env);
+    if (version === SNAPSHOT_VERSION) return null;
+  }
+  return syncFromErp(env, "cambio en ERPNext");
+}

@@ -26,7 +26,7 @@ import articlesRouter from "../routes/articles";
 import blogPhotosRouter from "../routes/blogPhotos";
 import catalogsRouter from "../routes/catalogs";
 import deploymentWebhookRouter from "../routes/deploymentWebhook";
-import { syncFromErp } from "./erp/sync";
+import { syncFromErp, syncIfChanged } from "./erp/sync";
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { handleMcp } from "./mcp/server";
 import { authorizeGet, authorizePost } from "./mcp/authorize";
@@ -148,8 +148,9 @@ export default {
     if (!provider || provider.base !== base) provider = { base, instance: createProvider(base) };
     return provider.instance.fetch(request, env, ctx);
   },
-  /** Cron diario (wrangler.jsonc → triggers): trae los cambios de ERPNext. */
-  async scheduled(_event: ScheduledController, env: Bindings, _ctx: ExecutionContext) {
-    await syncFromErp(env, "cron");
+  /** Crons (wrangler.jsonc → triggers): el diario trae todo ERPNext; el otro, solo si algo cambió. */
+  async scheduled(event: ScheduledController, env: Bindings, _ctx: ExecutionContext) {
+    if (event.cron === "0 9 * * *") await syncFromErp(env, "cron");
+    else await syncIfChanged(env);
   },
 };
