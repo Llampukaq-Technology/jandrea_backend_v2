@@ -40,7 +40,7 @@ import {
  */
 const leadsRouter = new Hono<{ Bindings: Bindings }>();
 
-export const LEAD_TIPOS = ["BASICA", "COMPLETA", "COTIZACION"] as const;
+export const LEAD_TIPOS = ["BASICA", "COMPLETA", "COTIZACION", "PEDIDO"] as const;
 export const LEAD_ESTADOS = [
   "NUEVO",
   "CONTACTADO",
@@ -63,6 +63,9 @@ const IMAGE_HOSTS = new Set([
   "api.jandrea.art",
   "jandrea-backend.llampukaq.workers.dev",
   "images.llampukaq.com",
+  // Fotos del catálogo de ERPNext.
+  "archivos.llampukaq.com",
+  "imagenes.llampukaq.com",
 ]);
 
 // Formulario /cotizar. Mismas reglas en jandrea/components/Cotizacion/CotizarForm.tsx.
@@ -99,12 +102,12 @@ export interface Adjunto {
 
 // ─── Validación ──────────────────────────────────────────────────────────────
 
-const str = (v: unknown, max: number) =>
+export const str = (v: unknown, max: number) =>
   typeof v === "string" ? v.trim().slice(0, max) : "";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-function safeImage(src: unknown): string | null {
+export function safeImage(src: unknown): string | null {
   if (typeof src !== "string" || src.length > 500) return null;
   try {
     const u = new URL(src);
@@ -310,7 +313,7 @@ const parseLineas = (json: string | null): string[] | null => {
 };
 
 /** Demasiadas solicitudes seguidas desde la misma IP (vale para proformas y cotizaciones). */
-async function excedeLimite(prisma: any, ip: string | null) {
+export async function excedeLimite(prisma: any, ip: string | null) {
   if (!ip) return false;
   const recent = await prisma.lead.count({
     where: { ip, createdAt: { gte: new Date(Date.now() - RATE_WINDOW_MS) } },
@@ -318,7 +321,7 @@ async function excedeLimite(prisma: any, ip: string | null) {
   return recent >= RATE_MAX;
 }
 
-const LIMITE_MSG =
+export const LIMITE_MSG =
   "Has enviado varias solicitudes seguidas. Intenta en unos minutos o escríbenos por WhatsApp.";
 
 const parseItems = (json: string): LeadItem[] => {
@@ -354,7 +357,7 @@ const serialize = <
  * Envía los correos de la solicitud y guarda el resultado de cada uno. Con
  * `soloPendientes` (reenvío desde el panel) no repite a quien ya lo recibió.
  */
-async function notifyAndRecord(env: Bindings, leadId: string, soloPendientes = false) {
+export async function notifyAndRecord(env: Bindings, leadId: string, soloPendientes = false) {
   const prisma = await prismaClients.fetch(env.DB);
   const lead = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!lead) return null;

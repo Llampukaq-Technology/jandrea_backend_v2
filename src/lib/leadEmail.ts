@@ -12,7 +12,14 @@ export interface LeadItem {
   notes: string | null;
   imageSrc: string | null;
   url: string | null;
+  /** Solo en pedidos: total de la línea con el precio del catálogo. */
+  total?: number;
 }
+
+/** "$12.50" si la línea trae precio (pedidos); vacío en las proformas. */
+const precio = (it: LeadItem) => (typeof it.total === "number" ? `$${it.total.toFixed(2)}` : "");
+const subtotal = (items: LeadItem[]) =>
+  Math.round(items.reduce((n, it) => n + (typeof it.total === "number" ? it.total : 0), 0) * 100) / 100;
 
 export interface LeadForEmail {
   id: string;
@@ -121,6 +128,7 @@ const fechaEc = (d: Date) =>
   }).format(d);
 
 function buildHtml(lead: LeadForEmail, items: LeadItem[]) {
+  const pedido = lead.tipo === "PEDIDO";
   const link = leadAdminUrl(lead.id);
   const completa = lead.tipo === "COMPLETA";
   const row = (label: string, value: string | null, html?: string) =>
@@ -144,25 +152,25 @@ function buildHtml(lead: LeadForEmail, items: LeadItem[]) {
     ${it.identificador ? `<div style="color:#a1a1aa;font-size:12px;margin-top:2px">Ref. ${esc(it.identificador.toUpperCase())}</div>` : ""}
     ${it.notes ? `<div style="margin-top:6px;padding:8px 10px;background:#fafafa;border-left:3px solid #f97066;color:#3f3f46;font-size:13px">${nl2br(it.notes)}</div>` : ""}
   </td>
-  <td style="padding:12px 0 12px 12px;border-top:1px solid #e4e4e7;vertical-align:top;text-align:right;font-size:15px;font-weight:700;color:#18181b;white-space:nowrap">× ${it.quantity}</td>
+  <td style="padding:12px 0 12px 12px;border-top:1px solid #e4e4e7;vertical-align:top;text-align:right;font-size:15px;font-weight:700;color:#18181b;white-space:nowrap">× ${it.quantity}${precio(it) ? `<div style="font-size:14px;color:#047857;margin-top:2px">${precio(it)}</div>` : ""}</td>
 </tr>`;
     })
     .join("");
 
   return `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nueva solicitud de proforma</title></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pedido ? "Nuevo pedido" : "Nueva solicitud de proforma"}</title></head>
 <body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 12px">
 <tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden">
   <tr><td style="padding:24px 28px 8px">
-    <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e04f45">Jandrea Art · Nueva solicitud de proforma</div>
-    <h1 style="margin:8px 0 4px;font-size:22px;line-height:1.3;color:#18181b">${esc(lead.nombre)} solicita una proforma</h1>
+    <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e04f45">Jandrea Art · ${pedido ? "Nuevo pedido" : "Nueva solicitud de proforma"}</div>
+    <h1 style="margin:8px 0 4px;font-size:22px;line-height:1.3;color:#18181b">${esc(lead.nombre)} ${pedido ? "hizo un pedido" : "solicita una proforma"}</h1>
     <div style="font-size:13px;color:#71717a">${esc(fechaEc(lead.createdAt))} · ${completa ? "Proforma con datos completos" : "Proforma básica"} · ${lead.totalItems} ${lead.totalItems === 1 ? "unidad" : "unidades"}</div>
   </td></tr>
   <tr><td style="padding:16px 28px 4px">
     <a href="${esc(link)}" style="display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 20px;border-radius:10px">Ver solicitud en /leads</a>
-    <a href="${esc(whatsappLink(lead.telefono, `Hola ${lead.nombre}, te escribimos de Jandrea Art por tu solicitud de proforma.`))}" style="display:inline-block;margin-left:8px;background:#ecfdf5;color:#047857;text-decoration:none;font-weight:600;font-size:14px;padding:12px 16px;border-radius:10px">WhatsApp</a>
+    <a href="${esc(whatsappLink(lead.telefono, `Hola ${lead.nombre}, te escribimos de Jandrea Art por tu ${pedido ? "pedido" : "solicitud de proforma"}.`))}" style="display:inline-block;margin-left:8px;background:#ecfdf5;color:#047857;text-decoration:none;font-weight:600;font-size:14px;padding:12px 16px;border-radius:10px">WhatsApp</a>
   </td></tr>
   <tr><td style="padding:16px 28px 0">
     <h2 style="margin:0 0 4px;font-size:15px;color:#18181b">Datos del cliente</h2>
@@ -191,7 +199,9 @@ function buildHtml(lead: LeadForEmail, items: LeadItem[]) {
 function buildText(lead: LeadForEmail, items: LeadItem[]) {
   const opt = (label: string, v: string | null) => (v ? [`${label}: ${v}`] : []);
   return [
-    `NUEVA SOLICITUD DE PROFORMA (${lead.tipo === "COMPLETA" ? "datos completos" : "básica"})`,
+    lead.tipo === "PEDIDO"
+      ? "NUEVO PEDIDO (carrito)"
+      : `NUEVA SOLICITUD DE PROFORMA (${lead.tipo === "COMPLETA" ? "datos completos" : "básica"})`,
     fechaEc(lead.createdAt),
     "",
     `Ver en el panel: ${leadAdminUrl(lead.id)}`,
@@ -208,9 +218,10 @@ function buildText(lead: LeadForEmail, items: LeadItem[]) {
     ...items.map(
       (it) =>
         `- ${it.quantity} × ${it.title}${it.variantLabel ? ` (${it.variantLabel})` : ""}${
-          it.notes ? `\n    Notas: ${it.notes}` : ""
-        }${it.url ? `\n    ${it.url}` : ""}`
+          precio(it) ? ` = ${precio(it)}` : ""
+        }${it.notes ? `\n    Notas: ${it.notes}` : ""}${it.url ? `\n    ${it.url}` : ""}`
     ),
+    ...(subtotal(items) > 0 ? ["", `Subtotal: $${subtotal(items).toFixed(2)} (sin envío)`] : []),
   ].join("\n");
 }
 
@@ -235,14 +246,34 @@ const opcionSegura = (v: string | null) =>
 
 export const referenciaLead = (id: string) => id.slice(-8).toUpperCase();
 
+/** Textos del correo al cliente: pedido de la tienda o solicitud de proforma. */
+function textosCliente(lead: Pick<LeadForEmail, "tipo">) {
+  return lead.tipo === "PEDIDO"
+    ? {
+        que: "pedido",
+        numero: "pedido",
+        origen: "hizo un pedido",
+        estado:
+          "Tu pedido se está procesando. Te escribiremos por WhatsApp para confirmar el envío y coordinar el pago.",
+      }
+    : {
+        que: "solicitud de proforma",
+        numero: "solicitud",
+        origen: "solicitó una proforma",
+        estado:
+          "Tu solicitud se está procesando. Nuestro equipo la está revisando y te enviará los precios y tiempos de entrega en menos de 24 horas.",
+      };
+}
+
 function buildClienteHtml(lead: LeadForEmail, items: LeadItem[]) {
+  const t = textosCliente(lead);
   const nombre = primerNombre(lead.nombre);
   const ref = referenciaLead(lead.id);
   const verificados = items.filter((it) => it.url);
   const otros = items.length - verificados.length;
   const whatsapp = whatsappLink(
     WHATSAPP_JANDREA,
-    `Hola, tengo una consulta sobre mi solicitud de proforma N.º ${ref}`
+    `Hola, tengo una consulta sobre mi ${t.que} N.º ${ref}`
   );
 
   const filas = verificados
@@ -257,24 +288,24 @@ function buildClienteHtml(lead: LeadForEmail, items: LeadItem[]) {
     <a href="${esc(it.url)}" style="color:#18181b;font-weight:600;text-decoration:none">${esc(it.title)}</a>
     ${opcion ? `<div style="color:#71717a;font-size:13px;margin-top:2px">Opción: ${esc(opcion)}</div>` : ""}
   </td>
-  <td style="padding:10px 0 10px 12px;border-top:1px solid #e4e4e7;vertical-align:top;text-align:right;font-size:14px;font-weight:700;color:#18181b;white-space:nowrap">× ${it.quantity}</td>
+  <td style="padding:10px 0 10px 12px;border-top:1px solid #e4e4e7;vertical-align:top;text-align:right;font-size:14px;font-weight:700;color:#18181b;white-space:nowrap">× ${it.quantity}${precio(it) ? `<div style="font-size:13px;color:#047857;margin-top:2px">${precio(it)}</div>` : ""}</td>
 </tr>`;
     })
     .join("");
 
   return `<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recibimos tu solicitud de proforma</title></head>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Recibimos tu ${t.que}</title></head>
 <body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 12px">
 <tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden">
   <tr><td style="padding:28px 28px 4px">
     <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#e04f45">Jandrea Art</div>
-    <h1 style="margin:8px 0 8px;font-size:22px;line-height:1.3;color:#18181b">${nombre ? `Hola ${esc(nombre)}, recibimos` : "Recibimos"} tu solicitud de proforma</h1>
-    <p style="margin:0;font-size:15px;line-height:1.55;color:#3f3f46">Tu solicitud se está procesando. Nuestro equipo la está revisando y te enviará los precios y tiempos de entrega en menos de 24 horas.</p>
+    <h1 style="margin:8px 0 8px;font-size:22px;line-height:1.3;color:#18181b">${nombre ? `Hola ${esc(nombre)}, recibimos` : "Recibimos"} tu ${t.que}</h1>
+    <p style="margin:0;font-size:15px;line-height:1.55;color:#3f3f46">${t.estado}</p>
   </td></tr>
   <tr><td style="padding:16px 28px 0">
-    <div style="display:inline-block;background:#f4f4f5;border-radius:8px;padding:8px 12px;font-size:13px;color:#3f3f46">N.º de solicitud: <b style="font-family:ui-monospace,Menlo,Consolas,monospace;color:#18181b">${esc(ref)}</b></div>
+    <div style="display:inline-block;background:#f4f4f5;border-radius:8px;padding:8px 12px;font-size:13px;color:#3f3f46">N.º de ${t.numero}: <b style="font-family:ui-monospace,Menlo,Consolas,monospace;color:#18181b">${esc(ref)}</b></div>
   </td></tr>
   ${
     verificados.length
@@ -289,7 +320,7 @@ function buildClienteHtml(lead: LeadForEmail, items: LeadItem[]) {
     <a href="${esc(whatsapp)}" style="display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 20px;border-radius:10px">Escríbenos por WhatsApp</a>
   </td></tr>
   <tr><td style="padding:16px 28px 24px;font-size:12px;line-height:1.5;color:#a1a1aa">
-    Recibiste este correo porque se solicitó una proforma con esta dirección en jandrea.art. Si no fuiste tú, puedes ignorarlo.
+    Recibiste este correo porque se ${t.origen} con esta dirección en jandrea.art. Si no fuiste tú, puedes ignorarlo.
   </td></tr>
 </table>
 </td></tr>
@@ -298,22 +329,23 @@ function buildClienteHtml(lead: LeadForEmail, items: LeadItem[]) {
 }
 
 function buildClienteText(lead: LeadForEmail, items: LeadItem[]) {
+  const t = textosCliente(lead);
   const nombre = primerNombre(lead.nombre);
   const verificados = items.filter((it) => it.url);
   const otros = items.length - verificados.length;
   return [
-    `${nombre ? `Hola ${nombre}, recibimos` : "Recibimos"} tu solicitud de proforma.`,
+    `${nombre ? `Hola ${nombre}, recibimos` : "Recibimos"} tu ${t.que}.`,
     "",
-    "Tu solicitud se está procesando. Nuestro equipo la está revisando y te enviará los precios y tiempos de entrega en menos de 24 horas.",
+    t.estado,
     "",
-    `N.º de solicitud: ${referenciaLead(lead.id)}`,
+    `N.º de ${t.numero}: ${referenciaLead(lead.id)}`,
     ...(verificados.length
       ? [
           "",
           "PRODUCTOS SOLICITADOS",
           ...verificados.map((it) => {
             const opcion = opcionSegura(it.variantLabel);
-            return `- ${it.quantity} × ${it.title}${opcion ? ` (${opcion})` : ""}`;
+            return `- ${it.quantity} × ${it.title}${opcion ? ` (${opcion})` : ""}${precio(it) ? ` = ${precio(it)}` : ""}`;
           }),
           ...(otros > 0 ? [`y ${otros} ${otros === 1 ? "producto más" : "productos más"}`] : []),
         ]
@@ -321,7 +353,7 @@ function buildClienteText(lead: LeadForEmail, items: LeadItem[]) {
     "",
     "¿Dudas? Escríbenos por WhatsApp: +593 98 638 7530",
     "",
-    "Recibiste este correo porque se solicitó una proforma con esta dirección en jandrea.art. Si no fuiste tú, puedes ignorarlo.",
+    `Recibiste este correo porque se ${t.origen} con esta dirección en jandrea.art. Si no fuiste tú, puedes ignorarlo.`,
   ].join("\n");
 }
 
@@ -522,8 +554,11 @@ export async function sendLeadEmails(
     name: "Jandrea Art",
   };
   const cotizacion = lead.tipo === "COTIZACION";
+  const pedido = lead.tipo === "PEDIDO";
   const equipo = {
-    subject: cotizacion
+    subject: pedido
+      ? `Nuevo pedido: ${lead.nombre} · ${items.length} ${items.length === 1 ? "producto" : "productos"}`
+      : cotizacion
       ? `Nueva solicitud de cotización: ${lead.nombre}${
           lineasDe(lead).length ? ` · ${lineasDe(lead).join(", ")}` : ""
         }`
@@ -542,7 +577,7 @@ export async function sendLeadEmails(
         text: buildCotizacionClienteText(lead),
       }
     : {
-        subject: "Recibimos tu solicitud de proforma · Jandrea Art",
+        subject: pedido ? "Recibimos tu pedido · Jandrea Art" : "Recibimos tu solicitud de proforma · Jandrea Art",
         html: buildClienteHtml(lead, items),
         text: buildClienteText(lead, items),
       };
