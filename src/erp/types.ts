@@ -42,6 +42,8 @@ export interface Product {
   identificador: string;
   title: string;
   description: string;
+  /** "Ficha de ecommerce" en HTML ya limpio (richText.ts); null si no tiene. */
+  ficha: string | null;
   categoryId: string;
   price: number;
   inStock: boolean;
@@ -132,6 +134,7 @@ export interface ErpItem {
   variant_of: string | null;
   has_variants: 0 | 1;
   description: string | null;
+  custom_ficha_ecommerce?: string | null;
   standard_rate: number | null;
   custom_precio_base: number | null;
   creation: string;

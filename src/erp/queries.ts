@@ -15,7 +15,8 @@ export const withCutout = (v: ProductVariant) => (v.images.length ? [v.images[0]
 
 const CARD_IMAGES = 3; // "recorte" + 2 fotos: la tarjeta usa la 2ª foto en el hover
 
-const base = ({ variants: _v, topicTags: _t, ...p }: Product) => p;
+/** Sin la ficha larga: solo la lleva la página del producto. */
+const base = ({ variants: _v, topicTags: _t, ficha: _f, ...p }: Product) => p;
 
 /** Tarjeta: recomendados, nuevos, recientes, similares y búsqueda. */
 export const toCard = (p: Product) => ({
@@ -50,6 +51,7 @@ export const toCollectionItem = (p: Product) => ({
 /** Ficha completa. `skip` = imágenes que se saltan por opción (1 = sin "recorte"). */
 export const toFull = (p: Product, skip: number) => ({
   ...base(p),
+  ficha: p.ficha ?? null,
   topicTags: p.topicTags,
   variants: p.variants.map((v) => ({ ...v, images: withCutout(v).slice(skip) })),
 });

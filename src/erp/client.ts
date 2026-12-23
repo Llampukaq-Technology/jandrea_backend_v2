@@ -114,6 +114,7 @@ export async function readErp(env: Bindings): Promise<ErpData> {
       "Item",
       [
         "name", "item_name", "item_group", "variant_of", "has_variants", "description",
+        "custom_ficha_ecommerce",
         "standard_rate", "custom_precio_base", "creation", "modified", "_user_tags",
         "image", "custom_imagen_2", "custom_imagen_3", "custom_imagen_4",
       ],

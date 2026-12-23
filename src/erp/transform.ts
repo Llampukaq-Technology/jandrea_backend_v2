@@ -12,6 +12,7 @@
  *   Etiquetas (_user_tags)    → etiquetas, colecciones, "recomendado", "nocolors"…
  *   Etiqueta "agotado"        → sin stock
  */
+import { cleanRichText } from "./richText";
 import { fold, formatWords } from "../blog/markdown";
 import { IMPORT_CUTOFF, legacyCategories, legacyProducts } from "./legacy";
 import {
@@ -29,7 +30,7 @@ import {
 } from "./types";
 
 /** Subirla rehace la copia al publicar la API, sin esperar al cron (src/erp/sync.ts). */
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
 const SOLD_OUT_TAG = "agotado";
 
 export interface TransformOptions {
@@ -296,6 +297,7 @@ function buildProducts(data: ErpData, categories: Category[], opts: TransformOpt
       title,
       // ERPNext copia el nombre en la descripción cuando se deja vacía.
       description: fold(text) === fold(title) ? "" : text,
+      ficha: cleanRichText(item.custom_ficha_ecommerce, opts.fileUrl),
       categoryId,
       price: variants[0].price,
       inStock: !tags.some((t) => fold(t) === SOLD_OUT_TAG),

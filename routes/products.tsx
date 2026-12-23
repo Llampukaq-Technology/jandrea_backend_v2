@@ -105,7 +105,7 @@ newRouterProducts.get("/preview", async (c) => {
   const productos = list.map((p) => ({
     id: p.id,
     title: p.title,
-    ...(all ? { description: p.description } : {}),
+    ...(all ? { description: p.description, ...(p.ficha ? { ficha: p.ficha } : {}) } : {}),
     identificador: p.identificador,
     inStock: p.inStock,
     categoryId: p.categoryId,
