@@ -63,7 +63,7 @@ export async function getCatalog(env: Bindings): Promise<Catalog> {
   try {
     const object = await env.MY_BUCKET.get(
       SNAPSHOT_KEY,
-      memory ? { onlyIf: { etagDoesNotMatch: memory.etag } } : undefined
+      memory?.etag ? { onlyIf: { etagDoesNotMatch: memory.etag } } : undefined
     );
     if (object && "body" in object && object.body) {
       const snapshot = (await (object as R2ObjectBody).json()) as Snapshot;
@@ -81,8 +81,17 @@ export async function getCatalog(env: Bindings): Promise<Catalog> {
     console.error("[erp] no se pudo leer la copia de R2, se usa la de memoria", err);
     return memory.catalog;
   }
-  const { snapshot } = await refresh(env, outdated);
-  return index(snapshot);
+  try {
+    const { snapshot } = await refresh(env, outdated);
+    return index(snapshot);
+  } catch (err) {
+    // Con ERPNext caído (o sin ERP_KEY en local) sirve la copia de formato
+    // anterior: solo le faltan los campos nuevos. Se reintenta a los MEMORY_MS.
+    if (!outdated) throw err;
+    console.error("[erp] no se pudo rehacer la copia, se usa la anterior", err);
+    memory = { at: Date.now(), etag: "", catalog: index(outdated) };
+    return memory.catalog;
+  }
 }
 
 async function readJson<T>(env: Bindings, key: string): Promise<T | null> {

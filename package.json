@@ -7,6 +7,7 @@
     "generate": "pnpm prisma generate",
     "dev": " wrangler dev --remote",
     "deploy": "wrangler deploy --minify",
+    "test": "esbuild tests/*.test.ts --bundle --platform=node --format=esm --out-extension:.js=.mjs --outdir=.wrangler/tests --log-level=warning && node --test .wrangler/tests/*.mjs",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings"
   },
   "dependencies": {

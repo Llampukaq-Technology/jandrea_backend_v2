@@ -51,6 +51,11 @@ export interface Product {
   docena: boolean | null;
   createdAt: string;
   updatedAt: string;
+  /** Atributos "Tipo de producto" e "Ideal para" del Item padre. */
+  tipo: string | null;
+  idealPara: string[];
+  /** Todos los valores de Color, del producto y de sus opciones. */
+  colores: string[];
   topicTags: { id: string; tag: string; productoId: string }[];
   variants: ProductVariant[];
 }
@@ -61,6 +66,8 @@ export interface Category {
   categoryId: string;
   position: number;
   img: string;
+  /** Foto cargada en el Item Group; null si no tiene. */
+  foto: string | null;
   imagenPrefijo: string;
   title: string;
 }

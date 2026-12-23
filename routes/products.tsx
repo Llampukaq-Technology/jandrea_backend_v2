@@ -109,6 +109,9 @@ newRouterProducts.get("/preview", async (c) => {
     identificador: p.identificador,
     inStock: p.inStock,
     categoryId: p.categoryId,
+    tipo: p.tipo,
+    idealPara: p.idealPara,
+    colores: p.colores,
     variants: (all ? p.variants : p.variants.slice(0, 1)).map((v) => ({
       ...(all
         ? {

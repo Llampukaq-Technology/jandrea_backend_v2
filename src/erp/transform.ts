@@ -6,6 +6,7 @@
  *   Item con has_variants     → producto; cada Item con variant_of es una opción
  *   custom_archivos           → fotos (tipo Imagen, "mostrar"), en el orden de la tabla
  *   Color / Largo / Ancho / Alto → color y medidas; otro atributo → texto de la opción
+ *   Tipo de producto / Ideal para / Color → filtros de la tienda, siempre del Item padre
  *   Item Price (B2C)          → precio; sin él, standard_rate
  *   custom_precio_base        → precio anterior (tachado)
  *   Etiquetas (_user_tags)    → etiquetas, colecciones, "recomendado", "nocolors"…
@@ -27,7 +28,8 @@ import {
   WebCatalog,
 } from "./types";
 
-export const SNAPSHOT_VERSION = 1;
+/** Subirla rehace la copia al publicar la API, sin esperar al cron (src/erp/sync.ts). */
+export const SNAPSHOT_VERSION = 2;
 const SOLD_OUT_TAG = "agotado";
 
 export interface TransformOptions {
@@ -120,6 +122,10 @@ export function colorKey(value: string): string {
 }
 
 interface Attributes {
+  tipo: string | null;
+  /** Se pueden repetir: una fila por valor. */
+  idealPara: string[];
+  colores: string[];
   color: string | null;
   largo: number | null;
   ancho: number | null;
@@ -129,12 +135,26 @@ interface Attributes {
 }
 
 function readAttributes(rows: ErpItemAttribute[], empresa: string): Attributes {
-  const out: Attributes = { color: null, largo: null, ancho: null, alto: null, other: [] };
+  const out: Attributes = {
+    tipo: null,
+    idealPara: [],
+    colores: [],
+    color: null,
+    largo: null,
+    ancho: null,
+    alto: null,
+    other: [],
+  };
   for (const row of [...rows].sort(byRow)) {
     const value = String(row.value ?? "").trim();
     if (!row.attribute || !value) continue;
     const name = fold(withoutCompany(row.attribute, empresa));
-    if (name === "color") out.color = value;
+    if (name === "tipo de producto") out.tipo ??= withoutCompany(value, empresa);
+    else if (name === "ideal para") out.idealPara.push(withoutCompany(value, empresa));
+    else if (name === "color") {
+      out.color = value;
+      out.colores.push(value);
+    }
     else if (name === "largo" || name === "ancho" || name === "alto") {
       out[name] = Number(value.replace(",", ".")) || null;
     } else out.other.push(value);
@@ -206,6 +226,7 @@ function buildProducts(data: ErpData, categories: Category[], opts: TransformOpt
     const read = options.map((o) => readAttributes(attributes.get(o.name) ?? [], opts.empresa));
     const colorCount = new Map<string | null, number>();
     for (const a of read) colorCount.set(a.color, (colorCount.get(a.color) ?? 0) + 1);
+    const own = readAttributes(attributes.get(item.name) ?? [], opts.empresa);
     const others = read.map((a) => a.other.join(" · "));
     const sizes = read.map(sizeText);
     const varies = (values: unknown[]) => new Set(values).size > 1;
@@ -284,6 +305,9 @@ function buildProducts(data: ErpData, categories: Category[], opts: TransformOpt
       docena: null,
       createdAt: legacy?.createdAt ?? frappeDate(item.creation) ?? modified,
       updatedAt: legacy && modified < IMPORT_CUTOFF ? legacy.updatedAt : modified,
+      tipo: own.tipo,
+      idealPara: [...new Set(own.idealPara)],
+      colores: [...new Set([own, ...read].flatMap((a) => a.colores))],
       topicTags: tags.map((tag, n) => ({ id: `${item.name}-tag-${n + 1}`, tag, productoId: id })),
       variants,
       order: legacy?.order ?? Number.MAX_SAFE_INTEGER,
@@ -316,6 +340,7 @@ function buildCategories(data: ErpData, opts: TransformOptions): Category[] {
         categoryId: old?.categoryId ?? formatWords(title),
         position: old?.position ?? 99,
         img: opts.fileUrl(g.image) ?? old?.img ?? "",
+        foto: opts.fileUrl(g.image),
         imagenPrefijo: (g.website_title || "").trim() || old?.imagenPrefijo || "",
         title: old?.title ?? title,
         order: old?.order ?? 999,
